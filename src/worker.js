@@ -1,4 +1,4 @@
-// API de la app de mantenimiento con QR v0.1 (Cloudflare Workers + D1).
+// API de la app de mantenimiento con QR v0.2 (Cloudflare Workers + D1).
 // Todas las escrituras son idempotentes (el id lo genera el celular) para poder reenviar sin duplicar.
 const SESSION_DAYS = 60;
 const MAX_FOTO_B64 = 900000; // ~650 KB de imagen; el celular la comprime antes
@@ -89,6 +89,42 @@ async function guardarRegistro(req, env) {
   return json({ ok: true });
 }
 
+async function registroExiste(env, id) {
+  return !!(await env.DB.prepare('SELECT 1 FROM registros WHERE id=?').bind(id).first());
+}
+
+// Corrige un registro ya guardado. b.gas: objeto = poner/cambiar la recarga; null = quitarla; ausente = no tocar.
+async function editarRegistro(req, env, id) {
+  const b = await req.json().catch(() => null); if (!b) return bad('Solicitud invalida');
+  if (!(await registroExiste(env, id))) return bad('El registro ya no existe', 404);
+  if (!isDate(b.fecha)) return bad('Fecha invalida');
+  if (!['preventivo', 'correctivo'].includes(b.tipo)) return bad('Tipo invalido');
+  const desc = str(b.descripcion, 2000); if (!desc) return bad('Falta la descripcion');
+  const stmts = [env.DB.prepare('UPDATE registros SET fecha=?, tipo=?, descripcion=?, ejecutado_por=?, recibido_por=?, supervisado_por=? WHERE id=?')
+    .bind(b.fecha, b.tipo, desc, str(b.ejecutado_por, 120), str(b.recibido_por, 120), str(b.supervisado_por, 120), id)];
+  if (b.gas === null) {
+    stmts.push(env.DB.prepare('DELETE FROM gas WHERE registro_id=?').bind(id));
+  } else if (b.gas) {
+    const lb = Number(b.gas.libras);
+    if (!isId(b.gas.id) || !(lb > 0 && lb <= 500)) return bad('Datos de gas invalidos');
+    stmts.push(env.DB.prepare('DELETE FROM gas WHERE registro_id=?').bind(id));
+    stmts.push(env.DB.prepare('INSERT OR IGNORE INTO gas(id,equipo,fecha,gas,libras,motivo,registro_id) SELECT ?, equipo, ?, ?, ?, ?, id FROM registros WHERE id=?')
+      .bind(b.gas.id, b.fecha, str(b.gas.gas, 20) || 'R407', lb, str(b.gas.motivo, 200), id));
+  }
+  await env.DB.batch(stmts);
+  return json({ ok: true });
+}
+
+// Borra un registro con su recarga de gas y sus fotos. Si ya no existe, tambien responde ok (se puede reenviar).
+async function borrarRegistro(env, id) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM fotos WHERE registro_id=?').bind(id),
+    env.DB.prepare('DELETE FROM gas WHERE registro_id=?').bind(id),
+    env.DB.prepare('DELETE FROM registros WHERE id=?').bind(id),
+  ]);
+  return json({ ok: true });
+}
+
 async function guardarFoto(req, env) {
   const b = await req.json().catch(() => null); if (!b) return bad('Solicitud invalida');
   const num = Number(b.equipo);
@@ -132,6 +168,8 @@ export default {
       if (p === '/api/registro' && m === 'POST') return await guardarRegistro(req, env);
       if (p === '/api/foto' && m === 'POST') return await guardarFoto(req, env);
       let mm;
+      if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/editar$/)) && m === 'POST') return await editarRegistro(req, env, mm[1]);
+      if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/borrar$/)) && m === 'POST') return await borrarRegistro(env, mm[1]);
       if ((mm = p.match(/^\/api\/foto\/([A-Za-z0-9_-]{6,64})$/)) && m === 'GET') return await verFoto(env, mm[1]);
       if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})$/)) && m === 'POST') return await actualizarEquipo(req, env, Number(mm[1]));
       return bad('No encontrado', 404);
