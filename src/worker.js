@@ -1,4 +1,4 @@
-// API de la app de mantenimiento con QR v0.5 (Cloudflare Workers + D1).
+// API de la app de mantenimiento con QR v0.7 (Cloudflare Workers + D1).
 // Todas las escrituras son idempotentes (el id lo genera el celular) para poder reenviar sin duplicar.
 const SESSION_DAYS = 60;
 const MAX_FOTO_B64 = 900000; // ~650 KB de imagen; el celular la comprime antes
@@ -65,15 +65,16 @@ async function datos(env, rol) {
   const q = (sql) => env.DB.prepare(sql).all().then((r) => r.results);
   const [cuartos, equipos, ec, evaporadores, registros, gas, fotos] = await Promise.all([
     q('SELECT id,nombre FROM cuartos ORDER BY id'),
-    q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d FROM equipos ORDER BY num'),
-    q('SELECT equipo,cuarto_id FROM equipo_cuartos'),
-    q('SELECT codigo,equipo,cuarto_id,motores FROM evaporadores'),
+    q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d FROM equipos WHERE retirado IS NULL ORDER BY num'),
+    q('SELECT equipo,cuarto_id FROM equipo_cuartos WHERE equipo IN (SELECT num FROM equipos WHERE retirado IS NULL)'),
+    q('SELECT codigo,equipo,cuarto_id,motores FROM evaporadores WHERE equipo IN (SELECT num FROM equipos WHERE retirado IS NULL)'),
     q('SELECT id,equipo,fecha,tipo,descripcion,ejecutado_por,recibido_por,supervisado_por,creado FROM registros WHERE borrado IS NULL ORDER BY fecha DESC, creado DESC'),
     q('SELECT id,equipo,fecha,gas,libras,motivo,registro_id FROM gas WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY fecha DESC'),
     q('SELECT id,equipo,registro_id,kind,creado FROM fotos WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY creado'),
   ]);
   const borrados = rol === 't' ? await q('SELECT id,equipo,fecha,tipo,descripcion,borrado FROM registros WHERE borrado IS NOT NULL ORDER BY borrado DESC') : [];
-  return json({ rol, cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, borrados, servidor: nowIso() });
+  const retirados = rol === 't' ? await q('SELECT num,retirado FROM equipos WHERE retirado IS NOT NULL ORDER BY num') : [];
+  return json({ retirados, rol, cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, borrados, servidor: nowIso() });
 }
 
 async function guardarRegistro(req, env) {
@@ -161,6 +162,63 @@ async function actualizarEquipo(req, env, num) {
   return json({ ok: true });
 }
 
+// Crea o cambia un equipo con sus cuartos y evaporadores (todo o nada). cuarto_id 0 = el cuarto nuevo.
+async function guardarEquipo(req, env) {
+  const b = await req.json().catch(() => null); if (!b) return bad('Solicitud invalida');
+  const num = Number(b.num);
+  if (!Number.isInteger(num) || num < 1 || num > 999) return bad('El numero de equipo debe estar entre 1 y 999');
+  const actual = await env.DB.prepare('SELECT retirado FROM equipos WHERE num=?').bind(num).first();
+  if (b.nuevo && actual) return bad(actual.retirado ? `El equipo ${num} esta retirado: recuperalo en "Borrados"` : `El equipo ${num} ya existe`, 409);
+  if (!b.nuevo && (!actual || actual.retirado)) return bad('Equipo no existe', 404);
+  if (!Array.isArray(b.cuartos) || !Array.isArray(b.evaporadores) || b.evaporadores.length > 40) return bad('Datos invalidos');
+
+  const existentes = (await env.DB.prepare('SELECT id,nombre FROM cuartos').all()).results;
+  const ids = new Set(existentes.map((c) => c.id));
+  const stmts = [];
+  let idNuevo = null;
+  const nombre = str(b.cuartoNuevo, 60);
+  if (nombre) {
+    const igual = existentes.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase());
+    idNuevo = igual ? igual.id : Math.max(0, ...ids) + 1;
+    if (!igual) stmts.push(env.DB.prepare('INSERT INTO cuartos(id,nombre) VALUES(?,?)').bind(idNuevo, nombre));
+    ids.add(idNuevo);
+  }
+  const cuartoDe = (v) => (Number(v) === 0 ? idNuevo : Number(v));
+  const cuartos = new Set(b.cuartos.map(cuartoDe));
+  if (idNuevo) cuartos.add(idNuevo);
+  const evs = [], codigos = new Set();
+  for (const e of b.evaporadores) {
+    const codigo = String(e?.codigo ?? '').trim().toUpperCase();
+    const cuarto = cuartoDe(e?.cuarto_id);
+    const motores = e?.motores === '' || e?.motores == null ? null : Number(e.motores);
+    if (!/^[A-Z0-9-]{1,12}$/.test(codigo)) return bad('Codigo de evaporador invalido (letras, numeros y guion)');
+    if (codigos.has(codigo)) return bad(`El evaporador ${codigo} esta repetido`);
+    if (motores !== null && !(Number.isInteger(motores) && motores >= 0 && motores <= 20)) return bad(`Motores invalidos en ${codigo}`);
+    const otro = await env.DB.prepare('SELECT equipo FROM evaporadores WHERE codigo=? AND equipo<>?').bind(codigo, num).first();
+    if (otro) return bad(`El evaporador ${codigo} ya lo tiene el equipo ${otro.equipo}`, 409);
+    codigos.add(codigo); cuartos.add(cuarto); evs.push([codigo, cuarto, motores]);
+  }
+  if (!cuartos.size) return bad('Marca al menos un cuarto');
+  if ([...cuartos].some((c) => !ids.has(c))) return bad('Cuarto invalido');
+
+  const gas = str(b.gas, 20);
+  stmts.push(actual
+    ? env.DB.prepare('UPDATE equipos SET gas=?, actualizado=? WHERE num=?').bind(gas, nowIso(), num)
+    : env.DB.prepare('INSERT INTO equipos(num,nombre,gas,actualizado) VALUES(?,?,?,?)').bind(num, 'Equipo ' + num, gas, nowIso()));
+  stmts.push(env.DB.prepare('DELETE FROM equipo_cuartos WHERE equipo=?').bind(num));
+  for (const c of cuartos) stmts.push(env.DB.prepare('INSERT INTO equipo_cuartos(equipo,cuarto_id) VALUES(?,?)').bind(num, c));
+  stmts.push(env.DB.prepare('DELETE FROM evaporadores WHERE equipo=?').bind(num));
+  for (const [codigo, c, m] of evs) stmts.push(env.DB.prepare('INSERT INTO evaporadores(codigo,equipo,cuarto_id,motores) VALUES(?,?,?,?)').bind(codigo, num, c, m));
+  await env.DB.batch(stmts);
+  return json({ ok: true });
+}
+// Retirar oculta el equipo sin borrar su historial; se puede recuperar.
+async function retirarEquipo(env, num, retirar) {
+  if (!(await equipoExiste(env, num))) return bad('Equipo no existe', 404);
+  await env.DB.prepare('UPDATE equipos SET retirado=? WHERE num=?').bind(retirar ? nowIso() : null, num).run();
+  return json({ ok: true });
+}
+
 async function verFoto(env, id) {
   const f = await env.DB.prepare('SELECT mime,b64 FROM fotos WHERE id=?').bind(id).first();
   if (!f) return new Response('No existe', { status: 404 });
@@ -187,6 +245,8 @@ export default {
       if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/editar$/)) && m === 'POST') return await editarRegistro(req, env, mm[1]);
       if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/borrar$/)) && m === 'POST') return await borrarRegistro(env, mm[1]);
       if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/recuperar$/)) && m === 'POST') return await recuperarRegistro(env, mm[1]);
+      if (p === '/api/admin/equipo' && m === 'POST') return await guardarEquipo(req, env);
+      if ((mm = p.match(/^\/api\/admin\/equipo\/(\d{1,3})\/(retirar|recuperar)$/)) && m === 'POST') return await retirarEquipo(env, Number(mm[1]), mm[2] === 'retirar');
       if ((mm = p.match(/^\/api\/foto\/([A-Za-z0-9_-]{6,64})$/)) && m === 'GET') return await verFoto(env, mm[1]);
       if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})$/)) && m === 'POST') return await actualizarEquipo(req, env, Number(mm[1]));
       return bad('No encontrado', 404);
