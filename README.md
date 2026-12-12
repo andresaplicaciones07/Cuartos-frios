@@ -52,3 +52,10 @@ v0.1 (2026-12-12): primera entrega.
 - Cambiar una clave cierra las sesiones de esa clave. Salir requiere señal y borra las fotos guardadas en el celular.
 - `public/_headers` con protecciones; CSP en modo solo reporte.
 - Antes de subir, en la consola de D1 (una sola vez): `ALTER TABLE registros ADD COLUMN borrado TEXT;`
+
+## v0.6
+- "Preventivos en lote" (lista de equipos y cronograma), solo técnico.
+- "Imprimir este QR" en la ficha del equipo.
+- Estado arriba: "Enviando…" y "Enviado ✓".
+- Los formularios ya no se borran cuando vuelve la señal o se reintenta el envío.
+- Sin cambios en D1 ni en `src/worker.js`.
