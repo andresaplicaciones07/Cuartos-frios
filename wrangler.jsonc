@@ -4,6 +4,6 @@
   "compatibility_date": "2026-01-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "d1_databases": [
-    { "binding": "DB", "database_name": "mantenimiento", "database_id": "PEGAR_AQUI_EL_ID_DE_LA_BASE_D1" }
+    { "binding": "DB", "database_name": "mantenimiento", "database_id": "45dcedb1-0f8b-4c56-b48c-1815ee6da555" }
   ]
 }
