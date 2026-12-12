@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.1 (primera versión de prueba)
+# Mantenimiento QR — v0.8
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -33,8 +33,8 @@ Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se enví
 - Una sola clave para todos (encargado y técnico). Roles y usuarios por empresa quedan para otra versión.
 - Las fotos se guardan dentro de D1 comprimidas (~100-200 KB cada una). Si crecen mucho, pasar a Cloudflare R2.
 
-## NO incluido en v0.1
-Cronograma y alertas de vencidos, aviso de falla con WhatsApp armado, botones de supervisores (QR sin usuario), informe mensual, panel multi-cliente, importación de Excel desde la app, sensores.
+## NO incluido todavía
+Botones de supervisores (QR sin usuario), informe mensual, panel multi-cliente, importación de Excel desde la app, sensores, registro/seguimiento del aviso de falla, frecuencia de preventivo por equipo.
 
 ## Lo que NO se pudo probar
 Celulares reales con señal mala, Cloudflare real (D1, despliegue, cookies Secure), instalación como app en Android, cámara real. Se probó con una base simulada y un navegador de pruebas: login, API, validaciones, registro con gas y fotos sin conexión y envío automático al volver la señal, QR legible.
@@ -43,7 +43,7 @@ Celulares reales con señal mala, Cloudflare real (D1, despliegue, cookies Secur
 `wrangler.jsonc` · `src/worker.js` (API) · `db/schema.sql` y `db/seed.sql` · `public/` (index.html, app.js, styles.css, sw.js, qr.js, manifest e íconos)
 
 ## Versión
-v0.1 (2026-12-12): primera entrega.
+v0.1 (2026-12-12): primera entrega. Cambios posteriores abajo (v0.5 a v0.8).
 
 ## v0.5
 - Respaldo (.json con fotos y .csv) en el pie, solo técnico.
@@ -63,3 +63,15 @@ v0.1 (2026-12-12): primera entrega.
 ## v0.7
 - Agregar y editar equipos y evaporadores (y crear cuartos), y retirar/recuperar equipos. Solo técnico y con señal.
 - Antes de subir, en la consola de D1 (una sola vez): `ALTER TABLE equipos ADD COLUMN retirado TEXT;`
+
+## v0.8
+- Los QR y el mensaje de falla usan siempre la URL oficial (`CFG.baseUrl` en `public/app.js`), sin importar desde qué dirección se abra la app.
+- Login: 5 intentos fallidos en 15 minutos bloquean 15 minutos. `SESSION_SECRET` debe tener 16 caracteres o más. Si `VIEW_PASSWORD` es igual a `ADMIN_PASSWORD`, se ignora.
+- `robots.txt` y `noindex`: la app no sale en buscadores.
+- `wrangler.jsonc`: `name` ahora es `cuartos-frios` (igual al Worker en Cloudflare).
+- `db/seed.sql` sin líneas de comentario (para pegar en la consola de D1 desde el celular).
+- Sin cambios en D1.
+- OJO: cambiar `CFG.whatsapp` en `public/app.js` por el número real del técnico (hoy es el de pruebas).
+
+## Respaldo y restauración
+El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Travel (plan Free: 7 días). Restaurar desde el .json es trabajo manual. Guardar el respaldo mensual fuera del celular y comprobar que abre.
