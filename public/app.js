@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.7 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.7', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+// App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.8', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -237,7 +237,7 @@ function vFicha(n) {
     <label for="en">Novedad</label><input id="en" type="text" value="${esc(e.novedad)}">
     <p><button class="btn full" id="gE">Guardar cambios</button></p></details>
   ${ver ? '' : `<p><a class="btn sec full" href="#/admin/${n}">Editar cuartos y evaporadores / retirar</a></p>`}`;
-  $('#ver-qr').onclick = () => { const url = location.origin + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#qrbox').insertAdjacentHTML('beforeend', `<p><a class="btn full" href="#/qr/${n}">Imprimir este QR</a></p>`); $('#ver-qr').hidden = true; };
+  $('#ver-qr').onclick = () => { const url = CFG.baseUrl + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#qrbox').insertAdjacentHTML('beforeend', `<p><a class="btn full" href="#/qr/${n}">Imprimir este QR</a></p>`); $('#ver-qr').hidden = true; };
   if (!ver) $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
   $('#gE').onclick = async () => { await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: $('#er').checked }); location.hash = '#/e/' + n; render(); };
 }
@@ -480,7 +480,7 @@ function mensajeFalla(v, n, tipo, nota, quien) {
     quien && quien.trim() ? `Avisa: ${quien.trim()}` : '',
     e && e.gas ? `Gas: ${e.gas}` : '',
     evs.length ? `Evaporadores: ${evs.join(', ')}` : '',
-    `${location.origin}/#/e/${n}`].filter(Boolean).join('\n');
+    `${CFG.baseUrl}/#/e/${n}`].filter(Boolean).join('\n');
 }
 const linkWA = (msg) => `whatsapp://send?phone=${CFG.whatsapp}&text=${encodeURIComponent(msg)}`;
 const linkWeb = (msg) => `https://wa.me/${CFG.whatsapp}?text=${encodeURIComponent(msg)}`;
@@ -526,8 +526,8 @@ function vPendientes() {
 function vQR(solo) {
   const v = vista();
   const eqs = solo ? v.equipos.filter((e) => e.num === solo) : v.equipos;
-  app.innerHTML = `<div class="noprint"><h1>${solo ? 'QR del equipo ' + solo : 'QR de los equipos'}</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(location.origin)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" id="imp">Imprimir</button></div>
-  <div class="qrgrid">${eqs.map((e) => `<div class="qrcell">${QR.svg(location.origin + '/#/e/' + e.num, 160)}<b>Equipo ${e.num}</b><span>${esc(cuartosDe(v, e.num).join(' · '))}</span></div>`).join('')}</div>`;
+  app.innerHTML = `<div class="noprint"><h1>${solo ? 'QR del equipo ' + solo : 'QR de los equipos'}</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(CFG.baseUrl)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" id="imp">Imprimir</button></div>
+  <div class="qrgrid">${eqs.map((e) => `<div class="qrcell">${QR.svg(CFG.baseUrl + '/#/e/' + e.num, 160)}<b>Equipo ${e.num}</b><span>${esc(cuartosDe(v, e.num).join(' · '))}</span></div>`).join('')}</div>`;
   $('#imp').onclick = () => print();
 }
 
