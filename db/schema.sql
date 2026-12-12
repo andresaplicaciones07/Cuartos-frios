@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS cuartos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS equipos (
   num INTEGER PRIMARY KEY, nombre TEXT NOT NULL, gas TEXT,
   estado TEXT NOT NULL DEFAULT 'activo' CHECK (estado IN ('activo','fuera_servicio')),
-  novedad TEXT, pendiente_r422d INTEGER NOT NULL DEFAULT 0, actualizado TEXT);
+  novedad TEXT, pendiente_r422d INTEGER NOT NULL DEFAULT 0, actualizado TEXT, retirado TEXT);
 CREATE TABLE IF NOT EXISTS equipo_cuartos (
   equipo INTEGER NOT NULL REFERENCES equipos(num), cuarto_id INTEGER NOT NULL REFERENCES cuartos(id),
   PRIMARY KEY (equipo, cuarto_id));
