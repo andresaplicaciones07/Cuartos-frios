@@ -1,2 +1,46 @@
-# Cuartos-frios
-Hoja de vida de los equipos de refrigeración 
+# Mantenimiento QR — v0.1 (primera versión de prueba)
+
+App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
+Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
+
+## Qué incluye
+- Lista de 58 equipos con buscador (por número o cuarto) y filtros: fuera de servicio (29 y 32), pendiente R422D, posible fuga.
+- Ficha por equipo: foto, cuartos (12, 13 y 45 aparecen en dos cuartos), gas, evaporadores con motores, novedad.
+- Hoja de vida: preventivo/correctivo, descripción, ejecutó / recibió / supervisó, fotos del trabajo y foto del soporte del técnico.
+- Control de gas: libras por recarga, total de 12 meses y alerta (2 recargas en 12 meses = "revisar fuga"; 3 o más = "posible fuga").
+- Hoja para imprimir los 58 QR (menú inferior "Imprimir QR"). El QR abre `https://TU-SITIO/#/e/9`.
+- Datos cargados del INFORME FREON con las correcciones acordadas (15-A/15-B, 36-A/36-B, 27-A, 45-B, 46-A/B/C, gas del 14 = R407) y el registro real del equipo 9 (13-07-2026, 10 lb de R407C).
+
+## Publicación (una sola vez)
+1. Cloudflare -> Storage & Databases -> D1 -> crear base llamada `mantenimiento`. Copia su ID.
+2. En `wrangler.jsonc` reemplaza `PEGAR_AQUI_EL_ID_DE_LA_BASE_D1` por ese ID.
+3. En la consola de esa base D1: pega y ejecuta `db/schema.sql`, y después `db/seed.sql` (cada uno completo).
+4. Sube TODO este proyecto a un repositorio PRIVADO de GitHub (un solo commit) y conéctalo en Cloudflare -> Workers & Pages -> Create -> Import a repository. Nunca borres `wrangler.jsonc`.
+5. En el Worker -> Settings -> Variables and secrets, crea como **Secret**: `ADMIN_PASSWORD` (la clave de entrada, larga) y `SESSION_SECRET` (cualquier texto largo y aleatorio, 40+ caracteres).
+6. Abre el sitio, entra con la clave, ve a "Imprimir QR" y revisa que el nombre coincida con las etiquetas de acetato.
+
+## Puesta en marcha en la planta
+- Cada celular (encargado y técnico) debe abrir el sitio UNA vez con buena señal, entrar con la clave y esperar a que cargue la lista. Después abre sin señal.
+- En Android: menú de Chrome -> "Instalar app" / "Agregar a pantalla de inicio".
+- Si el QR se escanea con la cámara del celular, abre el navegador con la misma app (también funciona sin señal si ya se cargó antes).
+- Para ver fotos sin señal, deben haberse visto/cargado antes con conexión.
+- Estado arriba a la derecha: "Sin conexión · N por enviar". Toca ahí para ver y reenviar pendientes.
+
+## Para revisar con el técnico / la empresa
+- Umbral de fuga (`CFG` en `public/app.js`): 2 y 3 recargas por año son supuestos míos. Ajustar con el técnico.
+- Códigos de evaporador normalizados con guion (`12A` -> `12-A`, `26A/B/C` -> `26-A/B/C`). El 47 quedó como `47`. Confirmar contra las etiquetas.
+- El cuarto "NO FRIO BQR" quedó sin equipos. Equipo 45: 45-A en Tapado 2 y 45-B en Despachos 1.
+- Una sola clave para todos (encargado y técnico). Roles y usuarios por empresa quedan para otra versión.
+- Las fotos se guardan dentro de D1 comprimidas (~100-200 KB cada una). Si crecen mucho, pasar a Cloudflare R2.
+
+## NO incluido en v0.1
+Cronograma y alertas de vencidos, aviso de falla con WhatsApp armado, botones de supervisores (QR sin usuario), informe mensual, panel multi-cliente, importación de Excel desde la app, sensores.
+
+## Lo que NO se pudo probar
+Celulares reales con señal mala, Cloudflare real (D1, despliegue, cookies Secure), instalación como app en Android, cámara real. Se probó con una base simulada y un navegador de pruebas: login, API, validaciones, registro con gas y fotos sin conexión y envío automático al volver la señal, QR legible.
+
+## Archivos
+`wrangler.jsonc` · `src/worker.js` (API) · `db/schema.sql` y `db/seed.sql` · `public/` (index.html, app.js, styles.css, sw.js, qr.js, manifest e íconos)
+
+## Versión
+v0.1 (2026-12-12): primera entrega.
