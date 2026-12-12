@@ -1,4 +1,4 @@
-// API de la app de mantenimiento con QR v0.7 (Cloudflare Workers + D1).
+// API de la app de mantenimiento con QR v0.8 (Cloudflare Workers + D1).
 // Todas las escrituras son idempotentes (el id lo genera el celular) para poder reenviar sin duplicar.
 const SESSION_DAYS = 60;
 const MAX_FOTO_B64 = 900000; // ~650 KB de imagen; el celular la comprime antes
@@ -19,7 +19,7 @@ function safeEqual(a, b) {
   return r === 0;
 }
 // rol: 't' = tecnico (todo), 'v' = finca (solo ver). La firma incluye la clave del rol: cambiarla cierra esas sesiones.
-const clave = (env, rol) => (rol === 't' ? env.ADMIN_PASSWORD : rol === 'v' ? env.VIEW_PASSWORD : null);
+const clave = (env, rol) => (rol === 't' ? env.ADMIN_PASSWORD : rol === 'v' && env.VIEW_PASSWORD !== env.ADMIN_PASSWORD ? env.VIEW_PASSWORD : null);
 const firma = (env, exp, rol) => hmac(env.SESSION_SECRET, `sess:${exp}:${rol}:${clave(env, rol)}`);
 async function makeToken(env, rol) {
   const exp = Date.now() + SESSION_DAYS * 864e5;
@@ -48,11 +48,12 @@ async function login(req, env) {
   const since = Date.now() - 15 * 60e3;
   await env.DB.prepare('DELETE FROM intentos WHERE ts < ?').bind(since).run();
   const n = await env.DB.prepare('SELECT COUNT(*) c FROM intentos WHERE ip=?').bind(ip).first();
-  if (n.c >= 8) return bad('Demasiados intentos. Espera 15 minutos.', 429);
+  if (n.c >= 5) return bad('Demasiados intentos. Espera 15 minutos.', 429);
   let body; try { body = await req.json(); } catch { return bad('Solicitud invalida'); }
-  if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) return bad('Falta configurar los secretos en Cloudflare.', 500);
+  if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 16) return bad('Falta configurar los secretos en Cloudflare (SESSION_SECRET de 16 caracteres o mas).', 500);
   const pw = String(body?.password || '');
-  const rol = safeEqual(pw, env.ADMIN_PASSWORD) ? 't' : env.VIEW_PASSWORD && safeEqual(pw, env.VIEW_PASSWORD) ? 'v' : null;
+  const viewOk = env.VIEW_PASSWORD && env.VIEW_PASSWORD !== env.ADMIN_PASSWORD; // si son iguales, la de ver se ignora
+  const rol = safeEqual(pw, env.ADMIN_PASSWORD) ? 't' : viewOk && safeEqual(pw, env.VIEW_PASSWORD) ? 'v' : null;
   if (!rol) {
     await env.DB.prepare('INSERT INTO intentos(ip,ts) VALUES(?,?)').bind(ip, Date.now()).run();
     return bad('Clave incorrecta', 401);
