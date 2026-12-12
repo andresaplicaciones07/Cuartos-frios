@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.2 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.2', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000 };
+// App de mantenimiento con QR v0.3 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.3', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,6 +118,20 @@ function infoGas(v, n) {
   const nivel = rec.length >= CFG.fugaAlto ? 'alto' : rec.length >= CFG.fugaAtencion ? 'atencion' : 'ok';
   return { n: rec.length, lb, nivel };
 }
+// Cronograma: el proximo preventivo toca diasPrev dias despues del ultimo preventivo registrado.
+function infoPrev(v, n) {
+  const e = v.equipos.find((x) => x.num === n);
+  if (!e || e.estado === 'fuera_servicio') return { nivel: 'na' };
+  const fechas = v.registros.filter((r) => r.equipo === n && r.tipo === 'preventivo').map((r) => r.fecha).sort();
+  if (!fechas.length) return { nivel: 'sin' };
+  const ultimo = fechas[fechas.length - 1];
+  const dias = Math.round((Date.parse(hoy()) - Date.parse(ultimo)) / 864e5);
+  const proximo = new Date(Date.parse(ultimo) + CFG.diasPrev * 864e5).toISOString().slice(0, 10);
+  const faltan = CFG.diasPrev - dias;
+  const nivel = faltan < 0 ? 'vencido' : faltan <= CFG.diasAviso ? 'proximo' : 'ok';
+  return { nivel, ultimo, proximo, dias, faltan };
+}
+const badgePrev = (p) => p.nivel === 'vencido' ? '<span class="badge b-bad">Preventivo vencido hace ' + (-p.faltan) + ' d</span>' : p.nivel === 'proximo' ? '<span class="badge b-warn">Preventivo en ' + p.faltan + ' d</span>' : p.nivel === 'sin' ? '<span class="badge">Sin preventivo registrado</span>' : '';
 const badgeFuga = (g) => g.nivel === 'alto' ? '<span class="badge b-bad">Posible fuga: ' + g.n + ' recargas/año</span>' : g.nivel === 'atencion' ? '<span class="badge b-warn">Revisar fuga: ' + g.n + ' recargas/año</span>' : '';
 const fotoSrc = (f) => f.local || '/api/foto/' + f.id;
 
@@ -152,14 +166,16 @@ function vLista() {
     if (filtro.chips.has('fuera') && e.estado !== 'fuera_servicio') return false;
     if (filtro.chips.has('r422') && !e.pendiente_r422d) return false;
     if (filtro.chips.has('fuga') && g.nivel === 'ok') return false;
+    if (filtro.chips.has('venc') && infoPrev(v, e.num).nivel !== 'vencido') return false;
+    if (filtro.chips.has('sinprev') && infoPrev(v, e.num).nivel !== 'sin') return false;
     return true;
   });
   app.innerHTML = `<h1>Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
   <input type="search" id="q" placeholder="Número de equipo o nombre del cuarto" value="${esc(filtro.q)}" inputmode="search">
   <select id="fc" style="margin-top:8px"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
-  <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}</div>
+  <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}${chip('venc', 'Preventivo vencido')}${chip('sinprev', 'Sin preventivo')}</div>
   ${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num);
-    return `<a class="card" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
+    return `<a class="card" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
   $('#q').oninput = (e) => { filtro.q = e.target.value; const p = e.target.selectionStart; vLista(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   $('#fc').onchange = (e) => { filtro.cuarto = e.target.value; vLista(); };
   app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
@@ -168,7 +184,7 @@ function vLista() {
 function vFicha(n) {
   const v = vista(); const e = v.equipos.find((x) => x.num === n);
   if (!e) { app.innerHTML = `<h1>Equipo ${n}</h1><div class="msg err">Este equipo no existe en la lista.</div><a class="btn sec" href="#/">Ver lista</a>`; return; }
-  const cs = cuartosDe(v, n); const g = infoGas(v, n);
+  const cs = cuartosDe(v, n); const g = infoGas(v, n); const pv = infoPrev(v, n);
   const ev = v.evap.filter((x) => x.equipo === n);
   const compartido = cs.length > 1;
   const fotoEq = v.fotos.filter((f) => f.equipo === n && f.kind === 'equipo').pop();
@@ -180,7 +196,8 @@ function vFicha(n) {
   <div class="card">
     ${fotoEq ? `<img class="hero" src="${fotoSrc(fotoEq)}" alt="Foto del equipo ${n}">` : '<div class="hero mut" style="height:120px;display:flex;align-items:center;justify-content:center">Sin foto del equipo</div>'}
     <p style="margin:10px 0 4px"><b>${cs.map(esc).join(' · ')}</b>${compartido ? ' <span class="badge">Compartido entre cuartos</span>' : ''}</p>
-    <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente cambio a R422D</span>' : ''}${badgeFuga(g)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
+    <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente cambio a R422D</span>' : ''}${badgeFuga(g)}${badgePrev(pv)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
+    ${pv.ultimo ? `<p class="mut" style="margin:6px 0 0">Último preventivo: ${fmtFecha(pv.ultimo)} · Próximo: ${fmtFecha(pv.proximo)}</p>` : ''}
     ${e.novedad ? `<p class="mut" style="margin:6px 0 0">Novedad: ${esc(e.novedad)}</p>` : ''}
     <div class="row" style="margin-top:10px"><label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label><button class="btn sec" id="ver-qr">Ver QR</button></div>
     <div id="qrbox"></div>
@@ -316,6 +333,22 @@ function vEditar(n, id) {
   };
 }
 
+function vCronograma() {
+  const v = vista();
+  const filas = v.equipos.map((e) => ({ e, p: infoPrev(v, e.num) })).filter((x) => x.p.nivel !== 'na');
+  const grupo = (nivel) => filas.filter((x) => x.p.nivel === nivel);
+  const venc = grupo('vencido').sort((a, b) => a.p.faltan - b.p.faltan);
+  const prox = grupo('proximo').sort((a, b) => a.p.faltan - b.p.faltan);
+  const sin = grupo('sin');
+  const dia = (x) => x.p.ultimo ? `Último: ${fmtFecha(x.p.ultimo)} · Tocaba: ${fmtFecha(x.p.proximo)}` : 'Nunca se ha registrado un preventivo';
+  const fila = (x) => `<a class="card" href="#/e/${x.e.num}"><div class="row sp"><b>Equipo ${x.e.num}</b>${badgePrev(x.p)}</div><div class="mut">${esc(cuartosDe(v, x.e.num).join(' · '))}</div><div class="mut">${dia(x)}</div></a>`;
+  app.innerHTML = `<h1>Cronograma de preventivos</h1>
+  <p class="mut">Se espera un preventivo cada ${CFG.diasPrev} días por equipo (los que están fuera de servicio no cuentan). Se calcula con el último mantenimiento tipo Preventivo de cada hoja de vida.</p>
+  <h2>Vencidos (${venc.length})</h2>${venc.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}
+  <h2>Próximos ${CFG.diasAviso} días (${prox.length})</h2>${prox.map(fila).join('') || '<p class="mut">Ninguno.</p>'}
+  <h2>Sin preventivo registrado (${sin.length})</h2>${sin.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}`;
+}
+
 function vPendientes() {
   app.innerHTML = `<h1>Envíos pendientes</h1>
   <p class="mut">${online ? 'Hay conexión.' : 'Sin conexión: se enviarán solos al volver la señal.'}</p>
@@ -359,6 +392,7 @@ function render() {
   if ((m = path.match(/^\/e\/(\d+)\/nuevo$/))) return vNuevo(Number(m[1]), /gas=1/.test(qs || ''));
   if ((m = path.match(/^\/e\/(\d+)$/))) return vFicha(Number(m[1]));
   if (path === '/pendientes') return vPendientes();
+  if (path === '/cronograma') return vCronograma();
   if (path === '/qr') return vQR();
   return vLista();
 }
