@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.4 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.4', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+// App de mantenimiento con QR v0.5 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.5', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,9 +58,9 @@ async function encolar(kind, payload) {
   await colaPut(it); Q.push(it); pintarEstado();
   sincronizar();
 }
-const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4 };
+const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4, regrec: 5 };
 const urlDe = (it) => ({ registro: '/api/registro', foto: '/api/foto', equipo: '/api/equipo/' + it.payload.num,
-  regedit: '/api/registro/' + it.payload.id + '/editar', regdel: '/api/registro/' + it.payload.id + '/borrar' }[it.kind]);
+  regedit: '/api/registro/' + it.payload.id + '/editar', regdel: '/api/registro/' + it.payload.id + '/borrar', regrec: '/api/registro/' + it.payload.id + '/recuperar' }[it.kind]);
 const colaQuitar = async (fn) => { for (const it of Q.filter(fn)) await colaDel(it.qid); Q = Q.filter((x) => !fn(x)); };
 async function sincronizar() {
   if (sincronizando || !Q.length || !navigator.onLine) return;
@@ -134,6 +134,7 @@ function infoPrev(v, n) {
 const badgePrev = (p) => p.nivel === 'vencido' ? '<span class="badge b-bad">Preventivo vencido hace ' + (-p.faltan) + ' d</span>' : p.nivel === 'proximo' ? '<span class="badge b-warn">Preventivo en ' + p.faltan + ' d</span>' : p.nivel === 'sin' ? '<span class="badge">Sin preventivo registrado</span>' : '';
 const badgeFuga = (g) => g.nivel === 'alto' ? '<span class="badge b-bad">Posible fuga: ' + g.n + ' recargas/año</span>' : g.nivel === 'atencion' ? '<span class="badge b-warn">Revisar fuga: ' + g.n + ' recargas/año</span>' : '';
 const fotoSrc = (f) => f.local || '/api/foto/' + f.id;
+const soloVer = () => D?.rol === 'v';
 
 // ---------- Pantallas ----------
 let filtro = { q: '', cuarto: '', chips: new Set() };
@@ -182,6 +183,7 @@ function vLista() {
 }
 
 function vFicha(n) {
+  const ver = soloVer();
   const v = vista(); const e = v.equipos.find((x) => x.num === n);
   if (!e) { app.innerHTML = `<h1>Equipo ${n}</h1><div class="msg err">Este equipo no existe en la lista.</div><a class="btn sec" href="#/">Ver lista</a>`; return; }
   const cs = cuartosDe(v, n); const g = infoGas(v, n); const pv = infoPrev(v, n);
@@ -199,10 +201,10 @@ function vFicha(n) {
     <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente cambio a R422D</span>' : ''}${badgeFuga(g)}${badgePrev(pv)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
     ${pv.ultimo ? `<p class="mut" style="margin:6px 0 0">Último preventivo: ${fmtFecha(pv.ultimo)} · Próximo: ${fmtFecha(pv.proximo)}</p>` : ''}
     ${e.novedad ? `<p class="mut" style="margin:6px 0 0">Novedad: ${esc(e.novedad)}</p>` : ''}
-    <div class="row" style="margin-top:10px"><label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label><button class="btn sec" id="ver-qr">Ver QR</button></div>
+    <div class="row" style="margin-top:10px">${ver ? '' : '<label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label>'}<button class="btn sec" id="ver-qr">Ver QR</button></div>
     <div id="qrbox"></div>
   </div>
-  <div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">+ Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">+ Recarga de gas</a></div>
+  ${ver ? '' : `<div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">+ Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">+ Recarga de gas</a></div>`}
   <p><a class="btn sec full" style="color:var(--bad);border-color:var(--bad)" href="#/e/${n}/falla">⚠ Avisar falla por WhatsApp</a></p>
   <h2>Evaporadores (${ev.length})</h2>
   <div class="card"><table><tr><th>Código</th><th>Cuarto</th><th>Motores</th></tr>${ev.map((x) => `<tr><td><b>${esc(x.codigo)}</b></td><td>${esc(v.cuartos.find((c) => c.id === x.cuarto_id)?.nombre)}</td><td>${x.motores ?? ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin evaporadores</td></tr>'}</table></div>
@@ -212,15 +214,15 @@ function vFicha(n) {
   <h2>Hoja de vida (${regs.length})</h2>
   ${regs.map((r) => `<div class="card"><div class="row sp"><b>${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b>${r.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}</div><p style="margin:6px 0">${esc(r.descripcion)}</p><div class="mut">${r.ejecutado_por ? 'Ejecutó: ' + esc(r.ejecutado_por) : ''}${r.recibido_por ? ' · Recibió: ' + esc(r.recibido_por) : ''}${r.supervisado_por ? ' · Supervisó: ' + esc(r.supervisado_por) : ''}</div>
   <div class="thumbs">${fotosReg(r.id).map((f) => `<a href="${fotoSrc(f)}" target="_blank" rel="noopener"><img src="${fotoSrc(f)}" alt="${f.kind === 'soporte' ? 'Soporte del técnico' : 'Foto del trabajo'}"></a>`).join('')}</div>
-  <div style="margin-top:8px"><a class="btn sec" style="min-height:38px" href="#/e/${n}/r/${esc(r.id)}">Corregir o borrar</a></div></div>`).join('') || '<p class="mut">Aún no hay registros.</p>'}
-  <details class="card"><summary><b>Editar estado, gas y novedad</b></summary>
+  ${ver ? '' : `<div style="margin-top:8px"><a class="btn sec" style="min-height:38px" href="#/e/${n}/r/${esc(r.id)}">Corregir o borrar</a></div>`}</div>`).join('') || '<p class="mut">Aún no hay registros.</p>'}
+  <details class="card" ${ver ? 'hidden' : ''}><summary><b>Editar estado, gas y novedad</b></summary>
     <label for="eg">Tipo de gas</label><input id="eg" type="text" value="${esc(e.gas)}" placeholder="R407, R422D…">
     <label for="ee">Estado</label><select id="ee"><option value="activo" ${e.estado === 'activo' ? 'selected' : ''}>En funcionamiento</option><option value="fuera_servicio" ${e.estado === 'fuera_servicio' ? 'selected' : ''}>Fuera de funcionamiento</option></select>
     <label><input type="checkbox" id="er" ${e.pendiente_r422d ? 'checked' : ''}> Pendiente cambio a R422D</label>
     <label for="en">Novedad</label><input id="en" type="text" value="${esc(e.novedad)}">
     <p><button class="btn full" id="gE">Guardar cambios</button></p></details>`;
   $('#ver-qr').onclick = () => { const url = location.origin + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#ver-qr').hidden = true; };
-  $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
+  if (!ver) $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
   $('#gE').onclick = async () => { await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: $('#er').checked }); location.hash = '#/e/' + n; render(); };
 }
 
@@ -322,7 +324,7 @@ function vEditar(n, id) {
     pintarEstado(); location.hash = '#/e/' + n; render();
   };
   $('#borrar').onclick = async () => {
-    const msg = '¿Borrar este registro' + (g ? ' y su recarga de ' + g.libras + ' lb' : '') + (fotos.length ? ' y sus ' + fotos.length + ' foto(s)' : '') + '? No se puede deshacer.';
+    const msg = '¿Borrar este registro' + (g ? ' y su recarga de ' + g.libras + ' lb' : '') + (fotos.length ? ' y sus ' + fotos.length + ' foto(s)' : '') + '?' + (pend() ? ' Aún no se ha enviado: no se puede recuperar.' : ' Se puede recuperar en "Borrados".');
     if (!confirm(msg)) return;
     if (pend()) { // nunca llego al servidor: basta quitarlo de la cola
       await colaQuitar((x) => (x.kind === 'registro' && x.payload.id === id) || (x.kind === 'foto' && x.payload.registro_id === id));
@@ -399,7 +401,7 @@ function vPendientes() {
   <p class="mut">${online ? 'Hay conexión.' : 'Sin conexión: se enviarán solos al volver la señal.'}</p>
   <div class="row"><button class="btn" id="sync" ${Q.length ? '' : 'disabled'}>Enviar ahora</button><button class="btn sec" id="bajar">Actualizar datos</button></div>
   <div id="pmsg" class="msg" ${aviso ? '' : 'hidden'}>${esc(aviso)}</div>
-  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo', regedit: 'Corrección de registro', regdel: 'Borrado de registro' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
+  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo', regedit: 'Corrección de registro', regdel: 'Borrado de registro', regrec: 'Recuperar registro' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
   $('#sync').onclick = async () => { await sincronizar(); };
   $('#bajar').onclick = async () => { const ok = await descargar(); aviso = ok ? 'Datos actualizados.' : 'No se pudo conectar.'; render(); };
   app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await colaDel(b.dataset.del); Q = Q.filter((x) => x.qid !== b.dataset.del); pintarEstado(); render(); });
@@ -407,8 +409,53 @@ function vPendientes() {
 
 function vQR() {
   const v = vista();
-  app.innerHTML = `<div class="noprint"><h1>QR de los equipos</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(location.origin)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" onclick="print()">Imprimir</button></div>
+  app.innerHTML = `<div class="noprint"><h1>QR de los equipos</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(location.origin)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" id="imp">Imprimir</button></div>
   <div class="qrgrid">${v.equipos.map((e) => `<div class="qrcell">${QR.svg(location.origin + '/#/e/' + e.num, 160)}<b>Equipo ${e.num}</b><span>${esc(cuartosDe(v, e.num).join(' · '))}</span></div>`).join('')}</div>`;
+  $('#imp').onclick = () => print();
+}
+
+// ---------- Borrados y respaldo (solo tecnico) ----------
+function vBorrados() {
+  const enCola = new Set(Q.filter((i) => i.kind === 'regrec').map((i) => i.payload.id));
+  const lista = D.borrados || [];
+  app.innerHTML = `<h1>Registros borrados</h1>${lista.map((r) => `<div class="card"><b>Equipo ${r.equipo} · ${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b><p style="margin:6px 0">${esc(r.descripcion)}</p><button class="btn sec" data-rec="${esc(r.id)}" data-eq="${r.equipo}" ${enCola.has(r.id) ? 'disabled' : ''}>${enCola.has(r.id) ? 'Por recuperar' : 'Recuperar'}</button></div>`).join('') || '<p class="mut">No hay registros borrados.</p>'}`;
+  app.querySelectorAll('[data-rec]').forEach((b) => b.onclick = async () => { b.disabled = true; await encolar('regrec', { id: b.dataset.rec, equipo: Number(b.dataset.eq) }); render(); });
+}
+
+function bajarArchivo(nombre, texto, tipo) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function aCSV(r) {
+  // El apostrofo evita que Excel ejecute como formula un texto que empiece por = + - @
+  const c = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const cuartos = (n) => r.equipo_cuartos.filter((x) => x.equipo === n).map((x) => r.cuartos.find((k) => k.id === x.cuarto_id)?.nombre).join(' / ');
+  const vivos = r.registros.filter((x) => !x.borrado);
+  const filas = vivos.map((x) => { const g = r.gas.find((y) => y.registro_id === x.id); return [x.equipo, cuartos(x.equipo), x.fecha, x.tipo, x.descripcion, x.ejecutado_por, x.recibido_por, x.supervisado_por, g?.gas, g?.libras, g?.motivo]; });
+  r.gas.filter((g) => !g.registro_id).forEach((g) => filas.push([g.equipo, cuartos(g.equipo), g.fecha, 'recarga', '', '', '', '', g.gas, g.libras, g.motivo]));
+  const titulos = ['Equipo', 'Cuarto', 'Fecha', 'Tipo', 'Descripción', 'Ejecutó', 'Recibió', 'Supervisó', 'Gas', 'Libras', 'Motivo'];
+  return '\ufeff' + [titulos, ...filas].map((f) => f.map(c).join(';')).join('\r\n');
+}
+const aB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+async function traerRespaldo(avance) {
+  const r = await api('/api/respaldo'); if (!r.ok) throw new Error('respaldo');
+  const data = await r.json();
+  let i = 0;
+  for (const f of data.fotos) {
+    avance(`Bajando fotos: ${++i} de ${data.fotos.length}`);
+    const x = await fetch('/api/foto/' + f.id); if (!x.ok) throw new Error('foto');
+    f.b64 = await aB64(await x.blob());
+  }
+  return data;
+}
+function vRespaldo() {
+  app.innerHTML = `<h1>Respaldo</h1><div class="card"><p class="mut">Necesitas señal. Guarda los archivos fuera del celular (Drive, correo o computador) una vez al mes.</p>
+  ${Q.length ? '<div class="msg err">Hay envíos pendientes en este celular: no saldrán en el respaldo.</div>' : ''}
+  <p><button class="btn full" id="rj">Respaldo completo con fotos (.json)</button></p><p><button class="btn sec full" id="rc">Mantenimientos para Excel (.csv)</button></p><div id="rmsg" class="msg" hidden></div></div>`;
+  const msg = (t) => { const m = $('#rmsg'); if (m) { m.hidden = false; m.textContent = t; } };
+  const correr = async (fn) => { $('#rj').disabled = $('#rc').disabled = true; try { await fn(); msg('Listo. Revisa la carpeta de Descargas y abre el archivo.'); } catch { msg('No se pudo completar. Revisa la señal e intenta de nuevo.'); } if ($('#rj')) $('#rj').disabled = $('#rc').disabled = false; };
+  $('#rj').onclick = () => correr(async () => { msg('Preparando…'); bajarArchivo(`respaldo-mantenimiento-${hoy()}.json`, JSON.stringify(await traerRespaldo(msg)), 'application/json'); });
+  $('#rc').onclick = () => correr(async () => { const r = await api('/api/respaldo'); if (!r.ok) throw new Error('respaldo'); bajarArchivo(`mantenimientos-${hoy()}.csv`, aCSV(await r.json()), 'text/csv;charset=utf-8'); });
 }
 
 // ---------- Fotos ----------
@@ -430,9 +477,13 @@ function comprimir(file) {
 // ---------- Rutas ----------
 function render() {
   pintarEstado();
+  document.querySelectorAll('.solo-tec').forEach((x) => { x.hidden = !sesion || !D || soloVer(); });
   if (!sesion) { vLogin(); return; }
   if (!D) { app.innerHTML = '<h1>Sin datos todavía</h1><div class="msg">Abre la app una vez con buena señal para descargar la lista de equipos.</div><button class="btn" id="reint">Reintentar</button>'; $('#reint').onclick = async () => { await descargar(); render(); }; return; }
   const h = location.hash.replace(/^#/, '') || '/'; const [path, qs] = h.split('?'); let m;
+  if (soloVer() && ((m = path.match(/^\/e\/(\d+)\/(?:r\/|nuevo)/)))) return vFicha(Number(m[1]));
+  if (!soloVer() && path === '/borrados') return vBorrados();
+  if (!soloVer() && path === '/respaldo') return vRespaldo();
   if ((m = path.match(/^\/e\/(\d+)\/r\/([A-Za-z0-9_-]+)$/))) return vEditar(Number(m[1]), m[2]);
   if ((m = path.match(/^\/e\/(\d+)\/falla$/))) return vFalla(Number(m[1]));
   if ((m = path.match(/^\/e\/(\d+)\/nuevo$/))) return vNuevo(Number(m[1]), /gas=1/.test(qs || ''));
@@ -445,7 +496,7 @@ function render() {
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 window.addEventListener('online', () => { online = true; sincronizar(); descargar().then(render); });
 window.addEventListener('offline', () => { online = false; pintarEstado(); });
-$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; await fetch('/api/logout', { method: 'POST' }).catch(() => {}); await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; render(); };
+$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; const r = await fetch('/api/logout', { method: 'POST' }).catch(() => null); if (!r || !r.ok) { alert('Necesitas señal para cerrar la sesión.'); return; } if ('caches' in window) { for (const k of await caches.keys()) { const c = await caches.open(k); for (const q of await c.keys()) if (q.url.includes('/api/foto/')) await c.delete(q); } } await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; render(); };
 setInterval(() => { if (Q.some((i) => !i.error)) sincronizar(); }, 30000);
 
 (async function init() {
