@@ -44,3 +44,11 @@ Celulares reales con señal mala, Cloudflare real (D1, despliegue, cookies Secur
 
 ## Versión
 v0.1 (2026-12-12): primera entrega.
+
+## v0.5
+- Respaldo (.json con fotos y .csv) en el pie, solo técnico.
+- Borrado recuperable (pantalla "Borrados").
+- Segunda clave de solo ver: Secret `VIEW_PASSWORD` (distinta de la del técnico).
+- Cambiar una clave cierra las sesiones de esa clave. Salir requiere señal y borra las fotos guardadas en el celular.
+- `public/_headers` con protecciones; CSP en modo solo reporte.
+- Antes de subir, en la consola de D1 (una sola vez): `ALTER TABLE registros ADD COLUMN borrado TEXT;`
