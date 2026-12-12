@@ -1,11 +1,11 @@
-// API de la app de mantenimiento con QR v0.2 (Cloudflare Workers + D1).
+// API de la app de mantenimiento con QR v0.5 (Cloudflare Workers + D1).
 // Todas las escrituras son idempotentes (el id lo genera el celular) para poder reenviar sin duplicar.
 const SESSION_DAYS = 60;
 const MAX_FOTO_B64 = 900000; // ~650 KB de imagen; el celular la comprime antes
 const te = new TextEncoder();
 
 const json = (data, status = 200, extra = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra } });
 const bad = (msg, status = 400) => json({ error: msg }, status);
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -18,15 +18,19 @@ function safeEqual(a, b) {
   let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
-async function makeToken(env) {
+// rol: 't' = tecnico (todo), 'v' = finca (solo ver). La firma incluye la clave del rol: cambiarla cierra esas sesiones.
+const clave = (env, rol) => (rol === 't' ? env.ADMIN_PASSWORD : rol === 'v' ? env.VIEW_PASSWORD : null);
+const firma = (env, exp, rol) => hmac(env.SESSION_SECRET, `sess:${exp}:${rol}:${clave(env, rol)}`);
+async function makeToken(env, rol) {
   const exp = Date.now() + SESSION_DAYS * 864e5;
-  return `${exp}.${await hmac(env.SESSION_SECRET, 'sess:' + exp)}`;
+  return `${exp}.${rol}.${await firma(env, exp, rol)}`;
 }
-async function validToken(env, token) {
-  if (!token || !env.SESSION_SECRET) return false;
-  const [exp, sig] = token.split('.');
-  if (!exp || !sig || Number(exp) < Date.now()) return false;
-  return safeEqual(sig, await hmac(env.SESSION_SECRET, 'sess:' + exp));
+// Devuelve el rol de la sesion, o null si no es valida.
+async function sesionRol(env, token) {
+  if (!token || !env.SESSION_SECRET) return null;
+  const [exp, rol, sig] = token.split('.');
+  if (!exp || !sig || Number(exp) < Date.now() || !clave(env, rol)) return null;
+  return safeEqual(sig, await firma(env, exp, rol)) ? rol : null;
 }
 const getCookie = (req, name) => (req.headers.get('cookie') || '').split(/;\s*/).map((c) => c.split('=')).find((c) => c[0] === name)?.[1];
 
@@ -47,27 +51,29 @@ async function login(req, env) {
   if (n.c >= 8) return bad('Demasiados intentos. Espera 15 minutos.', 429);
   let body; try { body = await req.json(); } catch { return bad('Solicitud invalida'); }
   if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) return bad('Falta configurar los secretos en Cloudflare.', 500);
-  const ok = safeEqual(String(body.password || ''), env.ADMIN_PASSWORD);
-  if (!ok) {
+  const pw = String(body?.password || '');
+  const rol = safeEqual(pw, env.ADMIN_PASSWORD) ? 't' : env.VIEW_PASSWORD && safeEqual(pw, env.VIEW_PASSWORD) ? 'v' : null;
+  if (!rol) {
     await env.DB.prepare('INSERT INTO intentos(ip,ts) VALUES(?,?)').bind(ip, Date.now()).run();
     return bad('Clave incorrecta', 401);
   }
-  const token = await makeToken(env);
+  const token = await makeToken(env, rol);
   return json({ ok: true }, 200, { 'set-cookie': `mq_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
 }
 
-async function datos(env) {
+async function datos(env, rol) {
   const q = (sql) => env.DB.prepare(sql).all().then((r) => r.results);
   const [cuartos, equipos, ec, evaporadores, registros, gas, fotos] = await Promise.all([
     q('SELECT id,nombre FROM cuartos ORDER BY id'),
     q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d FROM equipos ORDER BY num'),
     q('SELECT equipo,cuarto_id FROM equipo_cuartos'),
     q('SELECT codigo,equipo,cuarto_id,motores FROM evaporadores'),
-    q('SELECT id,equipo,fecha,tipo,descripcion,ejecutado_por,recibido_por,supervisado_por,creado FROM registros ORDER BY fecha DESC, creado DESC'),
-    q('SELECT id,equipo,fecha,gas,libras,motivo,registro_id FROM gas ORDER BY fecha DESC'),
-    q('SELECT id,equipo,registro_id,kind,creado FROM fotos ORDER BY creado'),
+    q('SELECT id,equipo,fecha,tipo,descripcion,ejecutado_por,recibido_por,supervisado_por,creado FROM registros WHERE borrado IS NULL ORDER BY fecha DESC, creado DESC'),
+    q('SELECT id,equipo,fecha,gas,libras,motivo,registro_id FROM gas WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY fecha DESC'),
+    q('SELECT id,equipo,registro_id,kind,creado FROM fotos WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY creado'),
   ]);
-  return json({ cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, servidor: nowIso() });
+  const borrados = rol === 't' ? await q('SELECT id,equipo,fecha,tipo,descripcion,borrado FROM registros WHERE borrado IS NOT NULL ORDER BY borrado DESC') : [];
+  return json({ rol, cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, borrados, servidor: nowIso() });
 }
 
 async function guardarRegistro(req, env) {
@@ -90,7 +96,7 @@ async function guardarRegistro(req, env) {
 }
 
 async function registroExiste(env, id) {
-  return !!(await env.DB.prepare('SELECT 1 FROM registros WHERE id=?').bind(id).first());
+  return !!(await env.DB.prepare('SELECT 1 FROM registros WHERE id=? AND borrado IS NULL').bind(id).first());
 }
 
 // Corrige un registro ya guardado. b.gas: objeto = poner/cambiar la recarga; null = quitarla; ausente = no tocar.
@@ -115,14 +121,21 @@ async function editarRegistro(req, env, id) {
   return json({ ok: true });
 }
 
-// Borra un registro con su recarga de gas y sus fotos. Si ya no existe, tambien responde ok (se puede reenviar).
+// Borrado recuperable: el registro se oculta (con su gas y sus fotos) pero no se elimina. Se puede reenviar.
 async function borrarRegistro(env, id) {
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM fotos WHERE registro_id=?').bind(id),
-    env.DB.prepare('DELETE FROM gas WHERE registro_id=?').bind(id),
-    env.DB.prepare('DELETE FROM registros WHERE id=?').bind(id),
-  ]);
+  await env.DB.prepare('UPDATE registros SET borrado=? WHERE id=? AND borrado IS NULL').bind(nowIso(), id).run();
   return json({ ok: true });
+}
+async function recuperarRegistro(env, id) {
+  await env.DB.prepare('UPDATE registros SET borrado=NULL WHERE id=?').bind(id).run();
+  return json({ ok: true });
+}
+// Todo lo guardado (incluye borrados). Las fotos se bajan una por una desde el celular.
+async function respaldo(env) {
+  const out = { generado: nowIso() };
+  for (const t of ['cuartos', 'equipos', 'equipo_cuartos', 'evaporadores', 'registros', 'gas']) out[t] = (await env.DB.prepare('SELECT * FROM ' + t).all()).results;
+  out.fotos = (await env.DB.prepare('SELECT id,equipo,registro_id,kind,mime,creado FROM fotos').all()).results;
+  return json(out);
 }
 
 async function guardarFoto(req, env) {
@@ -152,7 +165,7 @@ async function verFoto(env, id) {
   const f = await env.DB.prepare('SELECT mime,b64 FROM fotos WHERE id=?').bind(id).first();
   if (!f) return new Response('No existe', { status: 404 });
   const bin = Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0));
-  return new Response(bin, { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=31536000, immutable' } });
+  return new Response(bin, { headers: { 'content-type': f.mime, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' } });
 }
 
 export default {
@@ -163,13 +176,17 @@ export default {
       const p = url.pathname, m = req.method;
       if (p === '/api/login' && m === 'POST') return await login(req, env);
       if (p === '/api/logout' && m === 'POST') return json({ ok: true }, 200, { 'set-cookie': 'mq_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
-      if (!(await validToken(env, getCookie(req, 'mq_session')))) return bad('No autorizado', 401);
-      if (p === '/api/datos' && m === 'GET') return await datos(env);
+      const rol = await sesionRol(env, getCookie(req, 'mq_session'));
+      if (!rol) return bad('No autorizado', 401);
+      if (rol !== 't' && m !== 'GET') return bad('Esta clave es solo para ver', 403);
+      if (p === '/api/datos' && m === 'GET') return await datos(env, rol);
+      if (p === '/api/respaldo' && m === 'GET') return rol === 't' ? await respaldo(env) : bad('Esta clave es solo para ver', 403);
       if (p === '/api/registro' && m === 'POST') return await guardarRegistro(req, env);
       if (p === '/api/foto' && m === 'POST') return await guardarFoto(req, env);
       let mm;
       if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/editar$/)) && m === 'POST') return await editarRegistro(req, env, mm[1]);
       if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/borrar$/)) && m === 'POST') return await borrarRegistro(env, mm[1]);
+      if ((mm = p.match(/^\/api\/registro\/([A-Za-z0-9_-]{6,64})\/recuperar$/)) && m === 'POST') return await recuperarRegistro(env, mm[1]);
       if ((mm = p.match(/^\/api\/foto\/([A-Za-z0-9_-]{6,64})$/)) && m === 'GET') return await verFoto(env, mm[1]);
       if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})$/)) && m === 'POST') return await actualizarEquipo(req, env, Number(mm[1]));
       return bad('No encontrado', 404);
