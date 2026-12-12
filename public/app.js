@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.5 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.5', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+// App de mantenimiento con QR v0.6 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.6', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,6 +28,8 @@ let online = navigator.onLine;
 let sesion = true;
 let sincronizando = false;
 let aviso = '';
+let enviado = false;    // muestra "Enviado" despues de vaciar la cola
+let lote = { fecha: '', desc: 'Mantenimiento preventivo', ejec: '', rec: '', sup: '', cuarto: '', sel: new Set() };
 
 async function cargarLocal() { D = await kvGet('datos'); Q = await colaAll(); }
 
@@ -55,7 +57,7 @@ function precargarFotos() {
 // ---------- Cola de envios ----------
 async function encolar(kind, payload) {
   const it = { qid: uid(), kind, payload, orden: Date.now() + Q.length, error: null };
-  await colaPut(it); Q.push(it); pintarEstado();
+  await colaPut(it); Q.push(it); enviado = false; pintarEstado();
   sincronizar();
 }
 const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4, regrec: 5 };
@@ -65,20 +67,31 @@ const colaQuitar = async (fn) => { for (const it of Q.filter(fn)) await colaDel(
 async function sincronizar() {
   if (sincronizando || !Q.length || !navigator.onLine) return;
   sincronizando = true; pintarEstado();
-  const items = [...Q].filter((i) => !i.error).sort((a, b) => ORDEN[a.kind] - ORDEN[b.kind] || a.orden - b.orden);
+  let enviados = 0, sinRed = false;
   try {
-    for (const it of items) {
-      const url = urlDe(it);
-      let r;
-      try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload) }); }
-      catch (e) { if (e.auth) { render(); } break; }
-      if (r.ok) { await colaDel(it.qid); Q = Q.filter((x) => x.qid !== it.qid); }
-      else if (r.status >= 400 && r.status < 500) { it.error = (await r.json().catch(() => ({}))).error || 'Rechazado'; await colaPut(it); }
-      else break;
+    // Se repite por si entraron registros nuevos mientras se enviaba.
+    while (!sinRed) {
+      const items = [...Q].filter((i) => !i.error).sort((a, b) => ORDEN[a.kind] - ORDEN[b.kind] || a.orden - b.orden);
+      if (!items.length) break;
+      for (const it of items) {
+        const url = urlDe(it);
+        let r;
+        try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload) }); }
+        catch (e) { if (e.auth) { render(); } sinRed = true; break; }
+        if (r.ok) { await colaDel(it.qid); Q = Q.filter((x) => x.qid !== it.qid); enviados++; pintarEstado(); }
+        else if (r.status >= 400 && r.status < 500) { it.error = (await r.json().catch(() => ({}))).error || 'Rechazado'; await colaPut(it); }
+        else { sinRed = true; break; }
+      }
     }
+    if (!Q.some((i) => !i.error)) await descargar();
   } finally { sincronizando = false; }
-  if (!Q.some((i) => !i.error)) await descargar();
-  pintarEstado(); render();
+  if (enviados && !Q.length) enviado = true;
+  pintarEstado(); refrescar();
+}
+// Redibuja la pantalla, menos en los formularios: asi no se borra lo que la persona esta escribiendo.
+function refrescar() {
+  if (sesion && D && /^#\/(lote|respaldo|e\/\d+\/(nuevo|falla|r\/))/.test(location.hash) && $('#app').children.length) return;
+  render();
 }
 
 // ---------- Datos combinados (servidor + pendientes) ----------
@@ -141,8 +154,9 @@ let filtro = { q: '', cuarto: '', chips: new Set() };
 
 function pintarEstado() {
   const el = $('#estado'); const n = Q.length; const err = Q.filter((i) => i.error).length;
-  el.className = 'estado' + (!online ? ' off' : n ? ' pend' : '');
-  el.textContent = (!online ? 'Sin conexión' : 'En línea') + (n ? ` · ${n} por enviar${err ? ' (' + err + ' con error)' : ''}` : '');
+  el.className = 'estado' + (!online ? ' off' : n ? ' pend' : enviado ? ' ok' : '');
+  if (online && sincronizando && n > err) el.textContent = `Enviando… ${n - err}`;
+  else el.textContent = (!online ? 'Sin conexión' : 'En línea') + (n ? ` · ${n} por enviar${err ? ' (' + err + ' con error)' : ''}` : enviado ? ' · Enviado ✓' : '');
 }
 
 function vLogin() {
@@ -174,6 +188,7 @@ function vLista() {
   app.innerHTML = `<h1>Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
   <input type="search" id="q" placeholder="Número de equipo o nombre del cuarto" value="${esc(filtro.q)}" inputmode="search">
   <select id="fc" style="margin-top:8px"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+  ${soloVer() ? '' : '<p><a class="btn sec full" href="#/lote">Preventivos en lote</a></p>'}
   <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}${chip('venc', 'Preventivo vencido')}${chip('sinprev', 'Sin preventivo')}</div>
   ${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num);
     return `<a class="card" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
@@ -221,7 +236,7 @@ function vFicha(n) {
     <label><input type="checkbox" id="er" ${e.pendiente_r422d ? 'checked' : ''}> Pendiente cambio a R422D</label>
     <label for="en">Novedad</label><input id="en" type="text" value="${esc(e.novedad)}">
     <p><button class="btn full" id="gE">Guardar cambios</button></p></details>`;
-  $('#ver-qr').onclick = () => { const url = location.origin + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#ver-qr').hidden = true; };
+  $('#ver-qr').onclick = () => { const url = location.origin + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#qrbox').insertAdjacentHTML('beforeend', `<p><a class="btn full" href="#/qr/${n}">Imprimir este QR</a></p>`); $('#ver-qr').hidden = true; };
   if (!ver) $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
   $('#gE').onclick = async () => { await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: $('#er').checked }); location.hash = '#/e/' + n; render(); };
 }
@@ -346,10 +361,56 @@ function vCronograma() {
   const dia = (x) => x.p.ultimo ? `Último: ${fmtFecha(x.p.ultimo)} · Tocaba: ${fmtFecha(x.p.proximo)}` : 'Nunca se ha registrado un preventivo';
   const fila = (x) => `<a class="card" href="#/e/${x.e.num}"><div class="row sp"><b>Equipo ${x.e.num}</b>${badgePrev(x.p)}</div><div class="mut">${esc(cuartosDe(v, x.e.num).join(' · '))}</div><div class="mut">${dia(x)}</div></a>`;
   app.innerHTML = `<h1>Cronograma de preventivos</h1>
+  ${soloVer() ? '' : '<p><a class="btn full" href="#/lote">Preventivos en lote</a></p>'}
   <p class="mut">Se espera un preventivo cada ${CFG.diasPrev} días por equipo (los que están fuera de servicio no cuentan). Se calcula con el último mantenimiento tipo Preventivo de cada hoja de vida.</p>
   <h2>Vencidos (${venc.length})</h2>${venc.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}
   <h2>Próximos ${CFG.diasAviso} días (${prox.length})</h2>${prox.map(fila).join('') || '<p class="mut">Ninguno.</p>'}
   <h2>Sin preventivo registrado (${sin.length})</h2>${sin.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}`;
+}
+
+// ---------- Preventivos en lote ----------
+function vLote() {
+  const v = vista();
+  if (!lote.fecha) lote.fecha = hoy();
+  const activos = v.equipos.filter((e) => e.estado !== 'fuera_servicio');
+  const enCuarto = (e) => !lote.cuarto || v.ec.some((x) => x.equipo === e.num && String(x.cuarto_id) === lote.cuarto);
+  const yaTiene = (n) => v.registros.some((r) => r.equipo === n && r.tipo === 'preventivo' && r.fecha === lote.fecha);
+  const lista = activos.filter(enCuarto);
+  const elegidos = () => activos.filter((e) => lote.sel.has(e.num) && !yaTiene(e.num));
+  const campo = (id, t, k) => `<label for="${id}">${t}</label><input id="${id}" data-k="${k}" type="text" autocomplete="off" value="${esc(lote[k])}">`;
+  app.innerHTML = `<a href="#/" class="lnk">← Equipos</a><h1>Preventivos en lote</h1>
+  <div class="card">
+    <label for="lf">Fecha</label><input id="lf" type="date" value="${esc(lote.fecha)}">
+    <label for="ld">Descripción (la misma para todos)</label><textarea id="ld" data-k="desc">${esc(lote.desc)}</textarea>
+    ${campo('lx', 'Ejecutado por', 'ejec')}${campo('lr', 'Recibido por', 'rec')}${campo('ls', 'Supervisado por', 'sup')}
+  </div>
+  <label for="lc">Cuarto</label><select id="lc"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === lote.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+  <div class="row" style="margin:8px 0"><button class="btn sec" id="lt" type="button">Marcar los de la lista</button><button class="btn sec" id="ln" type="button">Quitar marcas</button></div>
+  ${lista.map((e) => `<label class="card row" style="font-weight:400"><input type="checkbox" data-eq="${e.num}" style="width:22px;height:22px" ${yaTiene(e.num) ? 'disabled' : lote.sel.has(e.num) ? 'checked' : ''}><span><b>Equipo ${e.num}</b><br><span class="mut">${esc(cuartosDe(v, e.num).join(' · '))}${yaTiene(e.num) ? ' · Ya tiene preventivo en esa fecha' : ''}</span></span></label>`).join('') || '<p class="mut">No hay equipos en ese cuarto.</p>'}
+  <div id="lerr" class="msg err" hidden></div>
+  <p><button class="btn full" id="lg" type="button"></button></p>
+  <p class="mut">Las fotos se agregan después en cada equipo, con "Corregir o borrar".</p>`;
+  const contar = () => { const k = elegidos().length; $('#lg').textContent = `Guardar ${k} preventivo${k === 1 ? '' : 's'}`; $('#lg').disabled = !k; };
+  contar();
+  app.querySelectorAll('[data-k]').forEach((x) => x.oninput = () => { lote[x.dataset.k] = x.value; });
+  $('#lf').onchange = (ev) => { lote.fecha = ev.target.value || hoy(); vLote(); };
+  $('#lc').onchange = (ev) => { lote.cuarto = ev.target.value; vLote(); };
+  $('#lt').onclick = () => { lista.forEach((e) => lote.sel.add(e.num)); vLote(); };
+  $('#ln').onclick = () => { lote.sel.clear(); vLote(); };
+  app.querySelectorAll('[data-eq]').forEach((x) => x.onchange = () => { const n = Number(x.dataset.eq); x.checked ? lote.sel.add(n) : lote.sel.delete(n); contar(); });
+  $('#lg').onclick = async () => {
+    const err = $('#lerr'); err.hidden = true;
+    const desc = lote.desc.trim(); if (!desc) { err.textContent = 'Escribe la descripción.'; err.hidden = false; return; }
+    const eqs = elegidos();
+    if (!confirm(`¿Crear ${eqs.length} preventivo(s) con fecha ${fmtFecha(lote.fecha)}?\nEquipos: ${eqs.map((e) => e.num).join(', ')}`)) return;
+    $('#lg').disabled = true;
+    // Primero se guardan todos en el celular y despues se envian juntos.
+    for (const [i, e] of eqs.entries()) {
+      const it = { qid: uid(), kind: 'registro', orden: Date.now() + i, error: null, payload: { id: uid(), equipo: e.num, fecha: lote.fecha, tipo: 'preventivo', descripcion: desc, ejecutado_por: lote.ejec, recibido_por: lote.rec, supervisado_por: lote.sup } };
+      await colaPut(it); Q.push(it);
+    }
+    enviado = false; lote.sel.clear(); location.hash = '#/cronograma'; pintarEstado(); sincronizar();
+  };
 }
 
 const PROBLEMAS = ['No enfría', 'Temperatura alta', 'Posible fuga de gas', 'Hielo en el evaporador', 'Ruido o vibración', 'Motor o ventilador dañado', 'No enciende / falla en el tablero', 'Otro'];
@@ -407,10 +468,11 @@ function vPendientes() {
   app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await colaDel(b.dataset.del); Q = Q.filter((x) => x.qid !== b.dataset.del); pintarEstado(); render(); });
 }
 
-function vQR() {
+function vQR(solo) {
   const v = vista();
-  app.innerHTML = `<div class="noprint"><h1>QR de los equipos</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(location.origin)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" id="imp">Imprimir</button></div>
-  <div class="qrgrid">${v.equipos.map((e) => `<div class="qrcell">${QR.svg(location.origin + '/#/e/' + e.num, 160)}<b>Equipo ${e.num}</b><span>${esc(cuartosDe(v, e.num).join(' · '))}</span></div>`).join('')}</div>`;
+  const eqs = solo ? v.equipos.filter((e) => e.num === solo) : v.equipos;
+  app.innerHTML = `<div class="noprint"><h1>${solo ? 'QR del equipo ' + solo : 'QR de los equipos'}</h1><p class="mut">Cada QR abre la ficha del equipo en ${esc(location.origin)}. El nombre debe coincidir con la etiqueta de acetato.</p><button class="btn" id="imp">Imprimir</button></div>
+  <div class="qrgrid">${eqs.map((e) => `<div class="qrcell">${QR.svg(location.origin + '/#/e/' + e.num, 160)}<b>Equipo ${e.num}</b><span>${esc(cuartosDe(v, e.num).join(' · '))}</span></div>`).join('')}</div>`;
   $('#imp').onclick = () => print();
 }
 
@@ -490,13 +552,15 @@ function render() {
   if ((m = path.match(/^\/e\/(\d+)$/))) return vFicha(Number(m[1]));
   if (path === '/pendientes') return vPendientes();
   if (path === '/cronograma') return vCronograma();
+  if ((m = path.match(/^\/qr\/(\d+)$/))) return vQR(Number(m[1]));
   if (path === '/qr') return vQR();
+  if (path === '/lote') return soloVer() ? vLista() : vLote();
   return vLista();
 }
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
-window.addEventListener('online', () => { online = true; sincronizar(); descargar().then(render); });
+window.addEventListener('online', () => { online = true; pintarEstado(); sincronizar(); descargar().then(refrescar); });
 window.addEventListener('offline', () => { online = false; pintarEstado(); });
-$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; const r = await fetch('/api/logout', { method: 'POST' }).catch(() => null); if (!r || !r.ok) { alert('Necesitas señal para cerrar la sesión.'); return; } if ('caches' in window) { for (const k of await caches.keys()) { const c = await caches.open(k); for (const q of await c.keys()) if (q.url.includes('/api/foto/')) await c.delete(q); } } await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; render(); };
+$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; const r = await fetch('/api/logout', { method: 'POST' }).catch(() => null); if (!r || !r.ok) { alert('Necesitas señal para cerrar la sesión.'); return; } if ('caches' in window) { for (const k of await caches.keys()) { const c = await caches.open(k); for (const q of await c.keys()) if (q.url.includes('/api/foto/')) await c.delete(q); } } await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; enviado = false; lote.sel.clear(); lote.ejec = lote.rec = lote.sup = ''; render(); };
 setInterval(() => { if (Q.some((i) => !i.error)) sincronizar(); }, 30000);
 
 (async function init() {
@@ -506,5 +570,5 @@ setInterval(() => { if (Q.some((i) => !i.error)) sincronizar(); }, 30000);
   if (D) render();
   const ok = await descargar();
   if (!ok && !sesion) { render(); return; }
-  render(); sincronizar();
+  refrescar(); sincronizar();
 })();

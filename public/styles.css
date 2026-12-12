@@ -5,7 +5,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-app
 header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;background:#0b4f6c;color:#fff}
 header a{color:#fff;text-decoration:none}.brand{font-weight:700;font-size:18px}
 .estado{font-size:13px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.18)}
-.estado.off{background:#b26a00}.estado.pend{background:#8a3ffc}
+.estado.ok{background:#1b7f4b}.estado.off{background:#b26a00}.estado.pend{background:#8a3ffc}
 main{max-width:720px;margin:0 auto;padding:14px 16px 24px}
 footer{max-width:720px;margin:0 auto;padding:8px 16px 28px;color:var(--mut);font-size:13px;text-align:center}
 footer a,.lnk{color:var(--pri)}
