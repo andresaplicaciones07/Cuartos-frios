@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.3 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.3', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+// App de mantenimiento con QR v0.4 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.4', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -203,6 +203,7 @@ function vFicha(n) {
     <div id="qrbox"></div>
   </div>
   <div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">+ Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">+ Recarga de gas</a></div>
+  <p><a class="btn sec full" style="color:var(--bad);border-color:var(--bad)" href="#/e/${n}/falla">⚠ Avisar falla por WhatsApp</a></p>
   <h2>Evaporadores (${ev.length})</h2>
   <div class="card"><table><tr><th>Código</th><th>Cuarto</th><th>Motores</th></tr>${ev.map((x) => `<tr><td><b>${esc(x.codigo)}</b></td><td>${esc(v.cuartos.find((c) => c.id === x.cuarto_id)?.nombre)}</td><td>${x.motores ?? ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin evaporadores</td></tr>'}</table></div>
   <h2>Control de gas</h2>
@@ -349,6 +350,50 @@ function vCronograma() {
   <h2>Sin preventivo registrado (${sin.length})</h2>${sin.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}`;
 }
 
+const PROBLEMAS = ['No enfría', 'Temperatura alta', 'Posible fuga de gas', 'Hielo en el evaporador', 'Ruido o vibración', 'Motor o ventilador dañado', 'No enciende / falla en el tablero', 'Otro'];
+function mensajeFalla(v, n, tipo, nota, quien) {
+  const cs = cuartosDe(v, n); const evs = v.evap.filter((x) => x.equipo === n).map((x) => x.codigo);
+  const e = v.equipos.find((x) => x.num === n);
+  const hora = new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' });
+  return [`⚠️ FALLA - Equipo ${n}${cs.length ? ' (' + cs.join(' · ') + ')' : ''}`,
+    `Fecha: ${fmtFecha(hoy())} ${hora}`,
+    `Problema: ${tipo}`,
+    nota && nota.trim() ? `Nota: ${nota.trim()}` : '',
+    quien && quien.trim() ? `Avisa: ${quien.trim()}` : '',
+    e && e.gas ? `Gas: ${e.gas}` : '',
+    evs.length ? `Evaporadores: ${evs.join(', ')}` : '',
+    `${location.origin}/#/e/${n}`].filter(Boolean).join('\n');
+}
+const linkWA = (msg) => `whatsapp://send?phone=${CFG.whatsapp}&text=${encodeURIComponent(msg)}`;
+const linkWeb = (msg) => `https://wa.me/${CFG.whatsapp}?text=${encodeURIComponent(msg)}`;
+
+function vFalla(n) {
+  const v = vista(); const e = v.equipos.find((x) => x.num === n); if (!e) return vFicha(n);
+  const m0 = mensajeFalla(v, n, PROBLEMAS[0], '', '');
+  app.innerHTML = `<a href="#/e/${n}" class="lnk">← Equipo ${n}</a><h1>Avisar falla · Equipo ${n}</h1>
+  <div class="card">
+    <label for="fk">¿Qué pasa?</label><select id="fk">${PROBLEMAS.map((p) => `<option>${esc(p)}</option>`).join('')}</select>
+    <label for="fn">Nota (opcional)</label><textarea id="fn" placeholder="Ej. el cuarto está en 8 °C"></textarea>
+    <label for="fq">Quién avisa (opcional)</label><input id="fq" type="text" autocomplete="off">
+    <h2>Mensaje</h2><pre id="prev" style="white-space:pre-wrap;margin:0;font:inherit">${esc(m0)}</pre>
+    <p><a class="btn full" id="wa" href="${esc(linkWA(m0))}">Abrir WhatsApp</a></p>
+    <p><a class="btn sec full" id="wa2" href="${esc(linkWeb(m0))}" target="_blank" rel="noopener">Si no abre, usar este enlace</a></p>
+    <p><button class="btn sec full" id="cp" type="button">Copiar mensaje</button></p>
+    <div id="cpmsg" class="msg" hidden></div>
+    <p class="mut">Se abre WhatsApp con el mensaje escrito; tú eliges enviar. Las fotos se adjuntan a mano dentro de WhatsApp. El aviso no queda guardado en la hoja de vida.</p>
+  </div>`;
+  const act = () => {
+    const m = mensajeFalla(vista(), n, $('#fk').value || PROBLEMAS[0], $('#fn').value, $('#fq').value);
+    $('#prev').textContent = m; $('#wa').href = linkWA(m); $('#wa2').href = linkWeb(m);
+    return m;
+  };
+  $('#fk').onchange = act; $('#fn').oninput = act; $('#fq').oninput = act;
+  $('#cp').onclick = async () => {
+    const m = act(); const box = $('#cpmsg'); box.hidden = false;
+    try { await navigator.clipboard.writeText(m); box.textContent = 'Mensaje copiado.'; } catch { box.textContent = 'No se pudo copiar. Selecciona el texto del mensaje y cópialo.'; }
+  };
+}
+
 function vPendientes() {
   app.innerHTML = `<h1>Envíos pendientes</h1>
   <p class="mut">${online ? 'Hay conexión.' : 'Sin conexión: se enviarán solos al volver la señal.'}</p>
@@ -389,6 +434,7 @@ function render() {
   if (!D) { app.innerHTML = '<h1>Sin datos todavía</h1><div class="msg">Abre la app una vez con buena señal para descargar la lista de equipos.</div><button class="btn" id="reint">Reintentar</button>'; $('#reint').onclick = async () => { await descargar(); render(); }; return; }
   const h = location.hash.replace(/^#/, '') || '/'; const [path, qs] = h.split('?'); let m;
   if ((m = path.match(/^\/e\/(\d+)\/r\/([A-Za-z0-9_-]+)$/))) return vEditar(Number(m[1]), m[2]);
+  if ((m = path.match(/^\/e\/(\d+)\/falla$/))) return vFalla(Number(m[1]));
   if ((m = path.match(/^\/e\/(\d+)\/nuevo$/))) return vNuevo(Number(m[1]), /gas=1/.test(qs || ''));
   if ((m = path.match(/^\/e\/(\d+)$/))) return vFicha(Number(m[1]));
   if (path === '/pendientes') return vPendientes();
