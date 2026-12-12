@@ -1,4 +1,3 @@
--- Esquema v0.1 (Cloudflare D1). Ejecutar UNA vez en la consola de D1, luego seed.sql.
 CREATE TABLE IF NOT EXISTS cuartos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS equipos (
   num INTEGER PRIMARY KEY, nombre TEXT NOT NULL, gas TEXT,
@@ -14,7 +13,7 @@ CREATE TABLE IF NOT EXISTS registros (
   id TEXT PRIMARY KEY, equipo INTEGER NOT NULL REFERENCES equipos(num),
   fecha TEXT NOT NULL, tipo TEXT NOT NULL CHECK (tipo IN ('preventivo','correctivo')),
   descripcion TEXT NOT NULL, ejecutado_por TEXT, recibido_por TEXT, supervisado_por TEXT,
-  creado TEXT NOT NULL);
+  creado TEXT NOT NULL, borrado TEXT);
 CREATE TABLE IF NOT EXISTS gas (
   id TEXT PRIMARY KEY, equipo INTEGER NOT NULL REFERENCES equipos(num),
   fecha TEXT NOT NULL, gas TEXT NOT NULL, libras REAL NOT NULL, motivo TEXT, registro_id TEXT);
