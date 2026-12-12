@@ -1,6 +1,6 @@
 'use strict';
-// App de mantenimiento con QR v0.1 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.1', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000 };
+// App de mantenimiento con QR v0.2 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
+const CFG = { version: '0.2', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000 };
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,14 +58,17 @@ async function encolar(kind, payload) {
   await colaPut(it); Q.push(it); pintarEstado();
   sincronizar();
 }
-const ORDEN = { registro: 0, foto: 1, equipo: 2 };
+const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4 };
+const urlDe = (it) => ({ registro: '/api/registro', foto: '/api/foto', equipo: '/api/equipo/' + it.payload.num,
+  regedit: '/api/registro/' + it.payload.id + '/editar', regdel: '/api/registro/' + it.payload.id + '/borrar' }[it.kind]);
+const colaQuitar = async (fn) => { for (const it of Q.filter(fn)) await colaDel(it.qid); Q = Q.filter((x) => !fn(x)); };
 async function sincronizar() {
   if (sincronizando || !Q.length || !navigator.onLine) return;
   sincronizando = true; pintarEstado();
   const items = [...Q].filter((i) => !i.error).sort((a, b) => ORDEN[a.kind] - ORDEN[b.kind] || a.orden - b.orden);
   try {
     for (const it of items) {
-      const url = it.kind === 'registro' ? '/api/registro' : it.kind === 'foto' ? '/api/foto' : '/api/equipo/' + it.payload.num;
+      const url = urlDe(it);
       let r;
       try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload) }); }
       catch (e) { if (e.auth) { render(); } break; }
@@ -80,7 +83,7 @@ async function sincronizar() {
 
 // ---------- Datos combinados (servidor + pendientes) ----------
 function vista() {
-  const v = { cuartos: D.cuartos, equipos: D.equipos.map((e) => ({ ...e })), ec: D.equipo_cuartos, evap: D.evaporadores, registros: [...D.registros], gas: [...D.gas], fotos: [...D.fotos] };
+  const v = { cuartos: D.cuartos, equipos: D.equipos.map((e) => ({ ...e })), ec: D.equipo_cuartos, evap: D.evaporadores, registros: D.registros.map((r) => ({ ...r })), gas: D.gas.map((g) => ({ ...g })), fotos: [...D.fotos] };
   const pend = new Set();
   for (const it of Q) {
     const p = it.payload;
@@ -92,6 +95,15 @@ function vista() {
     } else if (it.kind === 'equipo') {
       const e = v.equipos.find((x) => x.num === p.num); if (e) { Object.assign(e, { gas: p.gas, estado: p.estado, novedad: p.novedad, pendiente_r422d: p.pendiente_r422d ? 1 : 0 }); }
       pend.add(p.num);
+    } else if (it.kind === 'regedit') {
+      const r = v.registros.find((x) => x.id === p.id);
+      if (r) Object.assign(r, { fecha: p.fecha, tipo: p.tipo, descripcion: p.descripcion, ejecutado_por: p.ejecutado_por, recibido_por: p.recibido_por, supervisado_por: p.supervisado_por, pendiente: true });
+      v.gas = v.gas.filter((g) => g.registro_id !== p.id);
+      if (p.gas) v.gas.unshift({ id: p.gas.id, equipo: p.equipo, fecha: p.fecha, gas: p.gas.gas, libras: Number(p.gas.libras), motivo: p.gas.motivo, registro_id: p.id, pendiente: true });
+    } else if (it.kind === 'regdel') {
+      v.registros = v.registros.filter((x) => x.id !== p.id);
+      v.gas = v.gas.filter((g) => g.registro_id !== p.id);
+      v.fotos = v.fotos.filter((f) => f.registro_id !== p.id);
     }
   }
   v.pendEquipos = pend;
@@ -181,7 +193,8 @@ function vFicha(n) {
   ${gases.map((x) => `<div class="row sp" style="border-top:1px solid var(--line);padding:6px 0"><span>${fmtFecha(x.fecha)} · ${esc(x.gas)}${x.motivo ? ' · ' + esc(x.motivo) : ''}${x.pendiente ? ' <span class="badge b-pend">por enviar</span>' : ''}</span><b>${x.libras} lb</b></div>`).join('') || '<span class="mut">Sin recargas registradas</span>'}</div>
   <h2>Hoja de vida (${regs.length})</h2>
   ${regs.map((r) => `<div class="card"><div class="row sp"><b>${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b>${r.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}</div><p style="margin:6px 0">${esc(r.descripcion)}</p><div class="mut">${r.ejecutado_por ? 'Ejecutó: ' + esc(r.ejecutado_por) : ''}${r.recibido_por ? ' · Recibió: ' + esc(r.recibido_por) : ''}${r.supervisado_por ? ' · Supervisó: ' + esc(r.supervisado_por) : ''}</div>
-  <div class="thumbs">${fotosReg(r.id).map((f) => `<a href="${fotoSrc(f)}" target="_blank" rel="noopener"><img src="${fotoSrc(f)}" alt="${f.kind === 'soporte' ? 'Soporte del técnico' : 'Foto del trabajo'}"></a>`).join('')}</div></div>`).join('') || '<p class="mut">Aún no hay registros.</p>'}
+  <div class="thumbs">${fotosReg(r.id).map((f) => `<a href="${fotoSrc(f)}" target="_blank" rel="noopener"><img src="${fotoSrc(f)}" alt="${f.kind === 'soporte' ? 'Soporte del técnico' : 'Foto del trabajo'}"></a>`).join('')}</div>
+  <div style="margin-top:8px"><a class="btn sec" style="min-height:38px" href="#/e/${n}/r/${esc(r.id)}">Corregir o borrar</a></div></div>`).join('') || '<p class="mut">Aún no hay registros.</p>'}
   <details class="card"><summary><b>Editar estado, gas y novedad</b></summary>
     <label for="eg">Tipo de gas</label><input id="eg" type="text" value="${esc(e.gas)}" placeholder="R407, R422D…">
     <label for="ee">Estado</label><select id="ee"><option value="activo" ${e.estado === 'activo' ? 'selected' : ''}>En funcionamiento</option><option value="fuera_servicio" ${e.estado === 'fuera_servicio' ? 'selected' : ''}>Fuera de funcionamiento</option></select>
@@ -236,12 +249,79 @@ function vNuevo(n, conGas) {
   };
 }
 
+function vEditar(n, id) {
+  const v = vista(); const r = v.registros.find((x) => x.id === id && x.equipo === n);
+  if (!r) { app.innerHTML = `<a href="#/e/${n}" class="lnk">← Equipo ${n}</a><h1>Registro no encontrado</h1><div class="msg">Este registro ya no existe (quizá ya se borró).</div>`; return; }
+  const g = v.gas.find((x) => x.registro_id === id);
+  const fotos = v.fotos.filter((f) => f.registro_id === id);
+  app.innerHTML = `<a href="#/e/${n}" class="lnk">← Equipo ${n}</a><h1>Corregir registro · Equipo ${n}</h1>
+  <form id="f" class="card" novalidate>
+    <label for="fe">Fecha</label><input id="fe" type="date" value="${esc(r.fecha)}" required>
+    <label for="ft">Tipo</label><select id="ft"><option value="preventivo" ${r.tipo === 'preventivo' ? 'selected' : ''}>Preventivo</option><option value="correctivo" ${r.tipo === 'correctivo' ? 'selected' : ''}>Correctivo</option></select>
+    <label for="fd">Descripción del mantenimiento</label><textarea id="fd" required>${esc(r.descripcion)}</textarea>
+    <label for="fx">Ejecutado por</label><input id="fx" type="text" autocomplete="off" value="${esc(r.ejecutado_por)}">
+    <label for="fr">Recibido por</label><input id="fr" type="text" autocomplete="off" value="${esc(r.recibido_por)}">
+    <label for="fs">Supervisado por</label><input id="fs" type="text" autocomplete="off" value="${esc(r.supervisado_por)}">
+    <label><input type="checkbox" id="fg" ${g ? 'checked' : ''}> Se recargó gas</label>
+    <div id="gbox" ${g ? '' : 'hidden'}>
+      <label for="gl">Libras recargadas</label><input id="gl" type="number" inputmode="decimal" min="0" step="0.5" value="${g ? esc(g.libras) : ''}">
+      <label for="gt">Tipo de gas</label><input id="gt" type="text" value="${esc(g ? g.gas : 'R407')}">
+      <label for="gm">Motivo</label><input id="gm" type="text" value="${esc(g ? g.motivo : '')}" placeholder="Ej. presiones bajas">
+    </div>
+    ${fotos.length ? `<label>Fotos ya guardadas (${fotos.length})</label><div class="thumbs">${fotos.map((f) => `<a href="${fotoSrc(f)}" target="_blank" rel="noopener"><img src="${fotoSrc(f)}" alt="${f.kind === 'soporte' ? 'Soporte del técnico' : 'Foto del trabajo'}"></a>`).join('')}</div>` : ''}
+    <label for="fp">Agregar fotos del trabajo</label><input id="fp" type="file" accept="image/*" multiple>
+    <label for="fh">Agregar soporte del técnico</label><input id="fh" type="file" accept="image/*" multiple>
+    <div id="ferr" class="msg err" hidden></div>
+    <p><button class="btn full" type="submit" id="fok">Guardar cambios</button></p>
+    <p class="mut">Se guarda en este celular y se envía solo cuando haya señal.</p>
+  </form>
+  <button class="btn sec full" id="borrar" style="color:var(--bad);border-color:var(--bad)">Borrar este registro</button>`;
+  const pend = () => Q.find((x) => x.kind === 'registro' && x.payload.id === id); // aun no enviado al servidor
+  $('#fg').onchange = (ev) => { $('#gbox').hidden = !ev.target.checked; };
+  $('#f').onsubmit = async (ev) => {
+    ev.preventDefault(); const err = $('#ferr'); err.hidden = true;
+    const d = $('#fd').value.trim(); if (!d) { err.textContent = 'Escribe la descripción.'; err.hidden = false; return; }
+    if (!$('#fe').value) { err.textContent = 'Escribe la fecha.'; err.hidden = false; return; }
+    const conG = $('#fg').checked; const lb = Number($('#gl').value);
+    if (conG && !(lb > 0 && lb <= 500)) { err.textContent = 'Escribe las libras de gas (mayor que 0).'; err.hidden = false; return; }
+    $('#fok').disabled = true;
+    const nuevas = [];
+    try {
+      for (const f of $('#fp').files) nuevas.push({ id: uid(), equipo: n, registro_id: id, kind: 'registro', ...(await comprimir(f)) });
+      for (const f of $('#fh').files) nuevas.push({ id: uid(), equipo: n, registro_id: id, kind: 'soporte', ...(await comprimir(f)) });
+    } catch { err.textContent = 'No se pudo leer una foto. Intenta de nuevo.'; err.hidden = false; $('#fok').disabled = false; return; }
+    const campos = { fecha: $('#fe').value, tipo: $('#ft').value, descripcion: d, ejecutado_por: $('#fx').value, recibido_por: $('#fr').value, supervisado_por: $('#fs').value };
+    const gas = conG ? { id: g ? g.id : uid(), libras: lb, gas: $('#gt').value || 'R407', motivo: $('#gm').value } : null;
+    const q = pend();
+    if (q) { // el registro todavia esta en este celular: se corrige lo que se va a enviar
+      Object.assign(q.payload, campos); if (gas) q.payload.gas = gas; else delete q.payload.gas;
+      await colaPut(q);
+    } else {
+      await colaQuitar((x) => x.kind === 'regedit' && x.payload.id === id);
+      await encolar('regedit', { id, equipo: n, ...campos, gas });
+    }
+    for (const p of nuevas) await encolar('foto', p);
+    pintarEstado(); location.hash = '#/e/' + n; render();
+  };
+  $('#borrar').onclick = async () => {
+    const msg = '¿Borrar este registro' + (g ? ' y su recarga de ' + g.libras + ' lb' : '') + (fotos.length ? ' y sus ' + fotos.length + ' foto(s)' : '') + '? No se puede deshacer.';
+    if (!confirm(msg)) return;
+    if (pend()) { // nunca llego al servidor: basta quitarlo de la cola
+      await colaQuitar((x) => (x.kind === 'registro' && x.payload.id === id) || (x.kind === 'foto' && x.payload.registro_id === id));
+    } else {
+      await colaQuitar((x) => (x.kind === 'regedit' && x.payload.id === id) || (x.kind === 'foto' && x.payload.registro_id === id));
+      await encolar('regdel', { id, equipo: n });
+    }
+    pintarEstado(); location.hash = '#/e/' + n; render();
+  };
+}
+
 function vPendientes() {
   app.innerHTML = `<h1>Envíos pendientes</h1>
   <p class="mut">${online ? 'Hay conexión.' : 'Sin conexión: se enviarán solos al volver la señal.'}</p>
   <div class="row"><button class="btn" id="sync" ${Q.length ? '' : 'disabled'}>Enviar ahora</button><button class="btn sec" id="bajar">Actualizar datos</button></div>
   <div id="pmsg" class="msg" ${aviso ? '' : 'hidden'}>${esc(aviso)}</div>
-  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
+  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo', regedit: 'Corrección de registro', regdel: 'Borrado de registro' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
   $('#sync').onclick = async () => { await sincronizar(); };
   $('#bajar').onclick = async () => { const ok = await descargar(); aviso = ok ? 'Datos actualizados.' : 'No se pudo conectar.'; render(); };
   app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await colaDel(b.dataset.del); Q = Q.filter((x) => x.qid !== b.dataset.del); pintarEstado(); render(); });
@@ -275,6 +355,7 @@ function render() {
   if (!sesion) { vLogin(); return; }
   if (!D) { app.innerHTML = '<h1>Sin datos todavía</h1><div class="msg">Abre la app una vez con buena señal para descargar la lista de equipos.</div><button class="btn" id="reint">Reintentar</button>'; $('#reint').onclick = async () => { await descargar(); render(); }; return; }
   const h = location.hash.replace(/^#/, '') || '/'; const [path, qs] = h.split('?'); let m;
+  if ((m = path.match(/^\/e\/(\d+)\/r\/([A-Za-z0-9_-]+)$/))) return vEditar(Number(m[1]), m[2]);
   if ((m = path.match(/^\/e\/(\d+)\/nuevo$/))) return vNuevo(Number(m[1]), /gas=1/.test(qs || ''));
   if ((m = path.match(/^\/e\/(\d+)$/))) return vFicha(Number(m[1]));
   if (path === '/pendientes') return vPendientes();
