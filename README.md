@@ -59,3 +59,7 @@ v0.1 (2026-12-12): primera entrega.
 - Estado arriba: "Enviando…" y "Enviado ✓".
 - Los formularios ya no se borran cuando vuelve la señal o se reintenta el envío.
 - Sin cambios en D1 ni en `src/worker.js`.
+
+## v0.7
+- Agregar y editar equipos y evaporadores (y crear cuartos), y retirar/recuperar equipos. Solo técnico y con señal.
+- Antes de subir, en la consola de D1 (una sola vez): `ALTER TABLE equipos ADD COLUMN retirado TEXT;`
