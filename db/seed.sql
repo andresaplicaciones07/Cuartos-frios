@@ -1,4 +1,3 @@
--- Generado desde INFORME FREON con las correcciones acordadas (v0.1)
 INSERT INTO cuartos(id,nombre) VALUES(1,'CUARTOS FRIOS');
 INSERT INTO cuartos(id,nombre) VALUES(2,'BQT RECEPCION FREEDOM');
 INSERT INTO cuartos(id,nombre) VALUES(3,'RECEPCION FLOR CULTIVO');
