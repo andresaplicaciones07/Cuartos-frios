@@ -235,12 +235,12 @@ function vFicha(n) {
   const fotosReg = (id) => v.fotos.filter((f) => f.registro_id === id);
   app.innerHTML = `<a href="#/" class="lnk">← Equipos</a>
   ${(() => { const est = estadoEq(e, g, pv); const led = e.estado === 'fuera_servicio' ? 'Fuera de servicio' : txtEstado[est]; return `<div class="panel est-${est}"><div class="panel-top"><span class="fanbig ${e.estado === 'fuera_servicio' ? '' : 'gira'}">${ic('fan', 44)}</span><div><div class="kick">EQUIPO</div><div class="num">${n}</div></div><span class="led l-${est}">${led}</span></div>
-    <div class="stats"><div><span>Gas</span><b>${esc(e.gas || '—')}</b></div><div><span>Evaporadores</span><b>${ev.length}</b></div><div><span>Próx. preventivo</span><b>${pv.proximo ? fmtFecha(pv.proximo).slice(0, 5) : '—'}</b></div></div></div>`; })()}
+    <div class="stats"><div><span>Gas</span><b>${esc(e.gas || '—')}</b></div><div><span>Evaporadores</span><b>${ev.length}</b></div><div><span>Próximo preventivo</span><b>${pv.proximo ? fmtFecha(pv.proximo).slice(0, 5) : '—'}</b></div></div></div>`; })()}
   <div class="card">
     ${fotoEq ? `<img class="hero" src="${fotoSrc(fotoEq)}" alt="Foto del equipo ${n}">` : '<div class="hero mut" style="height:120px;display:flex;align-items:center;justify-content:center">Sin foto del equipo</div>'}
     <p style="margin:10px 0 4px"><b>${cs.map(esc).join(' · ')}</b>${compartido ? ' <span class="badge">Compartido entre cuartos</span>' : ''}</p>
     <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente cambio a R422D</span>' : ''}${badgeFuga(g)}${badgePrev(pv)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
-    ${pv.ultimo ? `<p class="mut" style="margin:6px 0 0">Último preventivo: ${fmtFecha(pv.ultimo)} · Próximo: ${fmtFecha(pv.proximo)}</p>` : ''}
+    ${pv.ultimo ? `<div class="fechas"><div><span>Último preventivo</span><b>${fmtFecha(pv.ultimo)}</b></div><div><span>Próximo</span><b>${pv.proximo ? fmtFecha(pv.proximo) : '—'}</b></div></div>` : ''}
     ${e.novedad ? `<p class="mut" style="margin:6px 0 0">Novedad: ${esc(e.novedad)}</p>` : ''}
     <div class="row" style="margin-top:10px">${ver ? '' : '<label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label>'}<button class="btn sec" id="ver-qr">Ver QR</button></div>
     <div id="qrbox"></div>
