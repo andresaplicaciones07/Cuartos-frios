@@ -75,3 +75,11 @@ v0.1 (2026-12-12): primera entrega. Cambios posteriores abajo (v0.5 a v0.8).
 
 ## Respaldo y restauración
 El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Travel (plan Free: 7 días). Restaurar desde el .json es trabajo manual. Guardar el respaldo mensual fuera del celular y comprobar que abre.
+
+## v0.9 (diseño)
+- Encabezado con degradado azul hielo y copo de nieve en SVG (ya no emoji). `theme-color` más oscuro.
+- Panel de 4 contadores arriba de la lista: equipos activos, preventivos vencidos, posibles fugas, por enviar. "Vencidos" y "fugas" son botones que activan el filtro.
+- Franja de color a la izquierda de cada tarjeta: rojo (fuera de servicio, posible fuga o preventivo vencido), ámbar (revisar fuga o preventivo próximo), cian (pendiente R422D), verde (todo bien).
+- Barra de 3 segmentos con las recargas de gas del año en la ficha del equipo.
+- Animaciones cortas (entrada de tarjetas, "Enviado ✓"); se desactivan si el celular pide menos movimiento.
+- Sin cambios en D1 ni en `src/worker.js`. Cambia `sw.js` (v0.9.0), así que el celular se actualiza al abrir con señal.
