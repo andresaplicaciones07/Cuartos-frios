@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.8
+# Mantenimiento QR — v0.11
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -93,3 +93,9 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 - Cronograma con franjas de color (vencido, próximo, sin registro).
 - Barra de navegación inferior (Equipos, Cronograma, QR), que se oculta al imprimir y en el login.
 - Animaciones se desactivan con "reducir movimiento". Sin cambios en D1 ni en `src/worker.js`. `sw.js` pasa a v0.10.0.
+
+## v0.11 (diseño Escarcha índigo)
+- Paleta azul violeta y hielo (encabezado, panel del equipo, botones, barra inferior) con versión oscura automática.
+- Tipografía: tamaños y pesos más legibles (títulos, etiquetas de formularios, insignias y chips), números alineados. Sin fuentes externas (la CSP no cambia).
+- Insignias con fondo de color (rojo, ámbar, verde, violeta); fechas de preventivo en dos recuadros (Último / Próximo); etiqueta "Próximo preventivo".
+- Pie de página sin puntos sueltos. `sw.js` pasa a v0.11.0. Sin cambios en D1 ni en `src/worker.js`.
