@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.10', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.10.1', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -188,7 +188,7 @@ function vLogin() {
     if (!r.ok) { e.textContent = (await r.json().catch(() => ({}))).error || 'Error'; return; }
     sesion = true; await descargar(); sincronizar(); render();
   };
-  $('#entrar').onclick = go; $('#pw').onkeydown = (e) => e.key === 'Enter' && go();
+  $('#entrar').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 function vLista() {
