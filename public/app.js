@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.8', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.9', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,6 +146,10 @@ function infoPrev(v, n) {
 }
 const badgePrev = (p) => p.nivel === 'vencido' ? '<span class="badge b-bad">Preventivo vencido hace ' + (-p.faltan) + ' d</span>' : p.nivel === 'proximo' ? '<span class="badge b-warn">Preventivo en ' + p.faltan + ' d</span>' : p.nivel === 'sin' ? '<span class="badge">Sin preventivo registrado</span>' : '';
 const badgeFuga = (g) => g.nivel === 'alto' ? '<span class="badge b-bad">Posible fuga: ' + g.n + ' recargas/año</span>' : g.nivel === 'atencion' ? '<span class="badge b-warn">Revisar fuga: ' + g.n + ' recargas/año</span>' : '';
+// v0.9: color de estado del equipo (franja de la tarjeta) y barra de recargas de gas
+const estadoEq = (e, g, p) => e.estado === 'fuera_servicio' || g.nivel === 'alto' || p.nivel === 'vencido' ? 'bad'
+  : g.nivel === 'atencion' || p.nivel === 'proximo' ? 'warn' : e.pendiente_r422d ? 'ice' : 'ok';
+const gasBar = (g) => `<div class="gasbar ${g.nivel}" aria-label="${g.n} recargas en 12 meses">${[0, 1, 2].map((i) => `<i class="${i < g.n ? 'f' : ''}"></i>`).join('')}</div>`;
 const fotoSrc = (f) => f.local || '/api/foto/' + f.id;
 const soloVer = () => D?.rol === 'v';
 
@@ -185,13 +189,18 @@ function vLista() {
     if (filtro.chips.has('sinprev') && infoPrev(v, e.num).nivel !== 'sin') return false;
     return true;
   });
-  app.innerHTML = `<h1>Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
+  const act = v.equipos.filter((e) => e.estado !== 'fuera_servicio');
+  const nVenc = act.filter((e) => infoPrev(v, e.num).nivel === 'vencido').length;
+  const nFuga = v.equipos.filter((e) => infoGas(v, e.num).nivel !== 'ok').length;
+  const kpi = (cls, n, t, chip) => chip ? `<button class="kpi ${cls} ${filtro.chips.has(chip) ? 'on' : ''}" data-chip="${chip}"><b>${n}</b><span>${t}</span></button>` : `<div class="kpi ${cls}"><b>${n}</b><span>${t}</span></div>`;
+  app.innerHTML = `<div class="kpis">${kpi('k-ok', act.length, 'Equipos activos')}${kpi(nVenc ? 'k-bad' : 'k-ok', nVenc, 'Preventivos vencidos', 'venc')}${kpi(nFuga ? 'k-warn' : 'k-ok', nFuga, 'Posibles fugas', 'fuga')}${kpi(Q.length ? 'k-pend' : 'k-ok', Q.length, 'Por enviar')}</div>
+  <h1>Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
   <input type="search" id="q" placeholder="Número de equipo o nombre del cuarto" value="${esc(filtro.q)}" inputmode="search">
   <select id="fc" style="margin-top:8px"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
   ${soloVer() ? '' : '<div class="row" style="margin-top:8px"><a class="btn sec" style="flex:1" href="#/lote">Preventivos en lote</a><a class="btn sec" style="flex:1" href="#/admin">+ Equipo nuevo</a></div>'}
   <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}${chip('venc', 'Preventivo vencido')}${chip('sinprev', 'Sin preventivo')}</div>
   ${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num);
-    return `<a class="card" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
+    return `<a class="card est-${estadoEq(e, g, infoPrev(v, e.num))}" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
   $('#q').oninput = (e) => { filtro.q = e.target.value; const p = e.target.selectionStart; vLista(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   $('#fc').onchange = (e) => { filtro.cuarto = e.target.value; vLista(); };
   app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
@@ -224,7 +233,7 @@ function vFicha(n) {
   <h2>Evaporadores (${ev.length})</h2>
   <div class="card"><table><tr><th>Código</th><th>Cuarto</th><th>Motores</th></tr>${ev.map((x) => `<tr><td><b>${esc(x.codigo)}</b></td><td>${esc(v.cuartos.find((c) => c.id === x.cuarto_id)?.nombre)}</td><td>${x.motores ?? ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin evaporadores</td></tr>'}</table></div>
   <h2>Control de gas</h2>
-  <div class="card"><p style="margin:0 0 6px"><b>${g.lb} lb</b> en los últimos 12 meses · ${g.n} recarga${g.n === 1 ? '' : 's'}</p>
+  <div class="card">${gasBar(g)}<p style="margin:0 0 6px"><b>${g.lb} lb</b> en los últimos 12 meses · ${g.n} recarga${g.n === 1 ? '' : 's'}</p>
   ${gases.map((x) => `<div class="row sp" style="border-top:1px solid var(--line);padding:6px 0"><span>${fmtFecha(x.fecha)} · ${esc(x.gas)}${x.motivo ? ' · ' + esc(x.motivo) : ''}${x.pendiente ? ' <span class="badge b-pend">por enviar</span>' : ''}</span><b>${x.libras} lb</b></div>`).join('') || '<span class="mut">Sin recargas registradas</span>'}</div>
   <h2>Hoja de vida (${regs.length})</h2>
   ${regs.map((r) => `<div class="card"><div class="row sp"><b>${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b>${r.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}</div><p style="margin:6px 0">${esc(r.descripcion)}</p><div class="mut">${r.ejecutado_por ? 'Ejecutó: ' + esc(r.ejecutado_por) : ''}${r.recibido_por ? ' · Recibió: ' + esc(r.recibido_por) : ''}${r.supervisado_por ? ' · Supervisó: ' + esc(r.supervisado_por) : ''}</div>
@@ -599,6 +608,7 @@ function comprimir(file) {
 // ---------- Rutas ----------
 function render() {
   pintarEstado();
+  app.classList.add('anim'); setTimeout(() => app.classList.remove('anim'), 500);
   document.querySelectorAll('.solo-tec').forEach((x) => { x.hidden = !sesion || !D || soloVer(); });
   if (!sesion) { vLogin(); return; }
   if (!D) { app.innerHTML = '<h1>Sin datos todavía</h1><div class="msg">Abre la app una vez con buena señal para descargar la lista de equipos.</div><button class="btn" id="reint">Reintentar</button>'; $('#reint').onclick = async () => { await descargar(); render(); }; return; }
