@@ -83,3 +83,13 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 - Barra de 3 segmentos con las recargas de gas del año en la ficha del equipo.
 - Animaciones cortas (entrada de tarjetas, "Enviado ✓"); se desactivan si el celular pide menos movimiento.
 - Sin cambios en D1 ni en `src/worker.js`. Cambia `sw.js` (v0.9.0), así que el celular se actualiza al abrir con señal.
+
+## v0.10 (diseño panel de refrigeración)
+- Íconos propios en SVG (copo, ventilador/evaporador, gas, llave, alerta, cuarto, calendario, QR). Ya no se usan emojis.
+- Login con tarjeta de bienvenida (copo girando lento).
+- Lista: cada equipo con ícono de ventilador, franja y color según estado.
+- Ficha: panel de control con número grande, luz de estado (LED) y 3 datos (gas, evaporadores, próximo preventivo). El ventilador gira si el equipo está en servicio.
+- Hoja de vida: franja cian para preventivos y ámbar para correctivos, con ícono.
+- Cronograma con franjas de color (vencido, próximo, sin registro).
+- Barra de navegación inferior (Equipos, Cronograma, QR), que se oculta al imprimir y en el login.
+- Animaciones se desactivan con "reducir movimiento". Sin cambios en D1 ni en `src/worker.js`. `sw.js` pasa a v0.10.0.
