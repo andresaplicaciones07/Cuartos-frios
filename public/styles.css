@@ -54,3 +54,39 @@ a.card.est-ok{border-left:5px solid var(--ok)}a.card.est-warn{border-left:5px so
 @keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#app.anim a.card,#app.anim .kpi,.estado.ok{animation:none}}
 @media print{.kpis{display:none}}
+
+/* v0.10 — panel de refrigeración */
+:root{--bg:#eaf3f8;--pri:#0a5c82;--line:#cfdde6}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1319;--card:#14212a;--line:#25384a}}
+body{padding-bottom:78px;background-image:radial-gradient(circle at 85% -10%,var(--ice2),transparent 45%),repeating-linear-gradient(45deg,transparent 0 22px,rgba(95,180,214,.045) 22px 23px)}
+.ic{flex:none;vertical-align:-4px}h1 .ic,h2 .ic{margin-right:4px;color:var(--ice)}
+h1{letter-spacing:-.2px}
+.card{box-shadow:0 1px 2px rgba(8,50,75,.06)}
+.eq{display:flex;gap:12px;align-items:flex-start}.eqb{flex:1;min-width:0}
+.eqic{flex:none;width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--pri2);color:var(--ice)}
+.est-ok .eqic{color:var(--ok)}.est-warn .eqic{color:var(--warn)}.est-bad .eqic{color:var(--bad)}
+.login-hero{text-align:center;color:#fff;border-radius:18px;padding:26px 16px 22px;margin:4px 0 14px;background:linear-gradient(150deg,#0a3a55,#0b6a8f);box-shadow:0 6px 18px rgba(8,50,75,.3);position:relative;overflow:hidden}
+.login-hero::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 20% 0,rgba(255,255,255,.22),transparent 55%);pointer-events:none}
+.login-hero h1{margin:8px 0 2px;font-size:24px}.login-hero p{margin:0;opacity:.85;font-size:14px}.login-hero .ic{color:#bfeeff;margin:0}
+.gira-lento{display:inline-block;animation:spin 24s linear infinite}
+.panel{position:relative;overflow:hidden;color:#fff;border-radius:16px;padding:14px;margin:0 0 12px;background:linear-gradient(150deg,#0a3a55,#0b6a8f);box-shadow:0 6px 16px rgba(8,50,75,.28);border-left:6px solid var(--ice)}
+.panel.est-ok{border-left-color:#52c08a}.panel.est-warn{border-left-color:#f0b04a}.panel.est-bad{border-left-color:#ff6b61}
+.panel::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 90% 0,rgba(255,255,255,.18),transparent 50%);pointer-events:none}
+.panel-top{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
+.panel .ic{color:#bfeeff;margin:0}.fanbig{display:inline-flex}.gira{animation:spin 3s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.kick{font-size:11px;letter-spacing:2px;opacity:.75}.num{font:700 40px/1 ui-monospace,"SF Mono",Consolas,monospace}
+.led{margin-left:auto;font-size:12px;padding:5px 10px 5px 24px;border-radius:99px;background:rgba(0,0,0,.28);position:relative;white-space:nowrap}
+.led::before{content:"";position:absolute;left:10px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#bfeeff;box-shadow:0 0 8px currentColor}
+.led.l-ok::before{background:#52c08a}.led.l-warn::before{background:#f0b04a}.led.l-bad::before{background:#ff6b61;animation:lat 1.2s ease-in-out infinite}.led.l-ice::before{background:#5fd0f0}
+@keyframes lat{50%{opacity:.35}}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;position:relative;z-index:1}
+.stats div{background:rgba(255,255,255,.12);border-radius:10px;padding:8px 10px}.stats span{display:block;font-size:11px;opacity:.8}.stats b{font-size:17px}
+.card.reg{border-left:5px solid var(--ice)}.card.reg.rc{border-left-color:var(--warn)}.card.reg.rp .ic{color:var(--ok)}.card.reg.rc .ic{color:var(--warn)}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -2px 10px rgba(8,50,75,.1)}
+.nav[hidden]{display:none}
+.nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;font-size:12px;color:var(--mut);text-decoration:none}
+.nav a.on{color:var(--ice);font-weight:700;box-shadow:inset 0 3px 0 var(--ice)}.nav .ic{margin:0}
+.btn .ic{margin:0}
+@media (prefers-reduced-motion:reduce){.gira,.gira-lento,.led.l-bad::before{animation:none}}
+@media print{.nav{display:none!important}body{padding-bottom:0}}

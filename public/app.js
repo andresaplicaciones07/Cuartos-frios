@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.9', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.10', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,6 +146,22 @@ function infoPrev(v, n) {
 }
 const badgePrev = (p) => p.nivel === 'vencido' ? '<span class="badge b-bad">Preventivo vencido hace ' + (-p.faltan) + ' d</span>' : p.nivel === 'proximo' ? '<span class="badge b-warn">Preventivo en ' + p.faltan + ' d</span>' : p.nivel === 'sin' ? '<span class="badge">Sin preventivo registrado</span>' : '';
 const badgeFuga = (g) => g.nivel === 'alto' ? '<span class="badge b-bad">Posible fuga: ' + g.n + ' recargas/año</span>' : g.nivel === 'atencion' ? '<span class="badge b-warn">Revisar fuga: ' + g.n + ' recargas/año</span>' : '';
+// v0.10: iconos propios (trazo, heredan el color del texto)
+const ICO = {
+  copo: '<path d="M12 2v20M4 7l16 10M20 7L4 17M9.5 3.8L12 6l2.5-2.2M9.5 20.2L12 18l2.5 2.2"/>',
+  fan: '<g fill="currentColor" fill-opacity=".15"><ellipse cx="12" cy="6.3" rx="2.5" ry="4.2"/><ellipse cx="12" cy="6.3" rx="2.5" ry="4.2" transform="rotate(120 12 12)"/><ellipse cx="12" cy="6.3" rx="2.5" ry="4.2" transform="rotate(240 12 12)"/></g><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+  gas: '<rect x="7" y="7" width="10" height="14" rx="3"/><path d="M10 7V4h4v3M7 12h10"/>',
+  llave: '<path d="M21 7.5a4.5 4.5 0 0 1-6 4.2L7 19.7a2 2 0 0 1-2.8-2.8l8-8A4.5 4.5 0 0 1 16.5 3l-3 3 2.5 2.5z"/>',
+  alerta: '<path d="M12 3L2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',
+  cuarto: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M15 12v3M8 6h.01"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+  lista: '<path d="M4 6h16M4 12h16M4 18h10"/>'
+};
+const ic = (n, s = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
+$('#nav').innerHTML = [['#/', 'fan', 'Equipos'], ['#/cronograma', 'cal', 'Cronograma'], ['#/qr', 'qr', 'QR']].map(([h, i, t]) => `<a href="${h}">${ic(i, 24)}<span>${t}</span></a>`).join('');
+const txtEstado = { bad: 'Atención', warn: 'Revisar', ice: 'Pend. R422D', ok: 'En servicio' };
 // v0.9: color de estado del equipo (franja de la tarjeta) y barra de recargas de gas
 const estadoEq = (e, g, p) => e.estado === 'fuera_servicio' || g.nivel === 'alto' || p.nivel === 'vencido' ? 'bad'
   : g.nivel === 'atencion' || p.nivel === 'proximo' ? 'warn' : e.pendiente_r422d ? 'ice' : 'ok';
@@ -164,7 +180,7 @@ function pintarEstado() {
 }
 
 function vLogin() {
-  app.innerHTML = `<h1>Ingresar</h1><div class="card"><label for="pw">Clave de la aplicación</label><input id="pw" type="password" autocomplete="current-password"><div id="lerr" class="msg err" hidden></div><p><button class="btn full" id="entrar">Entrar</button></p><p class="mut">Necesitas internet para ingresar la primera vez. Después la sesión dura 60 días aunque no haya señal.</p></div>`;
+  app.innerHTML = `<div class="login-hero"><span class="gira-lento">${ic('copo', 64)}</span><h1>Mantenimiento QR</h1><p>Hoja de vida de equipos de refrigeración</p></div><div class="card"><label for="pw">Clave de la aplicación</label><input id="pw" type="password" autocomplete="current-password"><div id="lerr" class="msg err" hidden></div><p><button class="btn full" id="entrar">Entrar</button></p><p class="mut">Necesitas internet para ingresar la primera vez. Después la sesión dura 60 días aunque no haya señal.</p></div>`;
   const go = async () => {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) }).catch(() => null);
     const e = $('#lerr'); e.hidden = false;
@@ -194,13 +210,13 @@ function vLista() {
   const nFuga = v.equipos.filter((e) => infoGas(v, e.num).nivel !== 'ok').length;
   const kpi = (cls, n, t, chip) => chip ? `<button class="kpi ${cls} ${filtro.chips.has(chip) ? 'on' : ''}" data-chip="${chip}"><b>${n}</b><span>${t}</span></button>` : `<div class="kpi ${cls}"><b>${n}</b><span>${t}</span></div>`;
   app.innerHTML = `<div class="kpis">${kpi('k-ok', act.length, 'Equipos activos')}${kpi(nVenc ? 'k-bad' : 'k-ok', nVenc, 'Preventivos vencidos', 'venc')}${kpi(nFuga ? 'k-warn' : 'k-ok', nFuga, 'Posibles fugas', 'fuga')}${kpi(Q.length ? 'k-pend' : 'k-ok', Q.length, 'Por enviar')}</div>
-  <h1>Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
+  <h1>${ic('fan', 24)} Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
   <input type="search" id="q" placeholder="Número de equipo o nombre del cuarto" value="${esc(filtro.q)}" inputmode="search">
   <select id="fc" style="margin-top:8px"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
   ${soloVer() ? '' : '<div class="row" style="margin-top:8px"><a class="btn sec" style="flex:1" href="#/lote">Preventivos en lote</a><a class="btn sec" style="flex:1" href="#/admin">+ Equipo nuevo</a></div>'}
   <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}${chip('venc', 'Preventivo vencido')}${chip('sinprev', 'Sin preventivo')}</div>
   ${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num);
-    return `<a class="card est-${estadoEq(e, g, infoPrev(v, e.num))}" href="#/e/${e.num}"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
+    return `<a class="card eq est-${estadoEq(e, g, infoPrev(v, e.num))}" href="#/e/${e.num}"><span class="eqic">${ic('fan', 26)}</span><div class="eqb"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div></a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
   $('#q').oninput = (e) => { filtro.q = e.target.value; const p = e.target.selectionStart; vLista(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   $('#fc').onchange = (e) => { filtro.cuarto = e.target.value; vLista(); };
   app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
@@ -218,7 +234,8 @@ function vFicha(n) {
   const gases = v.gas.filter((x) => x.equipo === n);
   const fotosReg = (id) => v.fotos.filter((f) => f.registro_id === id);
   app.innerHTML = `<a href="#/" class="lnk">← Equipos</a>
-  <h1>Equipo ${n}</h1>
+  ${(() => { const est = estadoEq(e, g, pv); const led = e.estado === 'fuera_servicio' ? 'Fuera de servicio' : txtEstado[est]; return `<div class="panel est-${est}"><div class="panel-top"><span class="fanbig ${e.estado === 'fuera_servicio' ? '' : 'gira'}">${ic('fan', 44)}</span><div><div class="kick">EQUIPO</div><div class="num">${n}</div></div><span class="led l-${est}">${led}</span></div>
+    <div class="stats"><div><span>Gas</span><b>${esc(e.gas || '—')}</b></div><div><span>Evaporadores</span><b>${ev.length}</b></div><div><span>Próx. preventivo</span><b>${pv.proximo ? fmtFecha(pv.proximo).slice(0, 5) : '—'}</b></div></div></div>`; })()}
   <div class="card">
     ${fotoEq ? `<img class="hero" src="${fotoSrc(fotoEq)}" alt="Foto del equipo ${n}">` : '<div class="hero mut" style="height:120px;display:flex;align-items:center;justify-content:center">Sin foto del equipo</div>'}
     <p style="margin:10px 0 4px"><b>${cs.map(esc).join(' · ')}</b>${compartido ? ' <span class="badge">Compartido entre cuartos</span>' : ''}</p>
@@ -228,15 +245,15 @@ function vFicha(n) {
     <div class="row" style="margin-top:10px">${ver ? '' : '<label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label>'}<button class="btn sec" id="ver-qr">Ver QR</button></div>
     <div id="qrbox"></div>
   </div>
-  ${ver ? '' : `<div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">+ Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">+ Recarga de gas</a></div>`}
-  <p><a class="btn sec full" style="color:var(--bad);border-color:var(--bad)" href="#/e/${n}/falla">⚠ Avisar falla por WhatsApp</a></p>
-  <h2>Evaporadores (${ev.length})</h2>
+  ${ver ? '' : `<div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">${ic('llave', 18)} Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">${ic('gas', 18)} Recarga de gas</a></div>`}
+  <p><a class="btn sec full" style="color:var(--bad);border-color:var(--bad)" href="#/e/${n}/falla">${ic('alerta', 18)} Avisar falla por WhatsApp</a></p>
+  <h2>${ic('fan', 18)} Evaporadores (${ev.length})</h2>
   <div class="card"><table><tr><th>Código</th><th>Cuarto</th><th>Motores</th></tr>${ev.map((x) => `<tr><td><b>${esc(x.codigo)}</b></td><td>${esc(v.cuartos.find((c) => c.id === x.cuarto_id)?.nombre)}</td><td>${x.motores ?? ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin evaporadores</td></tr>'}</table></div>
-  <h2>Control de gas</h2>
+  <h2>${ic('gas', 18)} Control de gas</h2>
   <div class="card">${gasBar(g)}<p style="margin:0 0 6px"><b>${g.lb} lb</b> en los últimos 12 meses · ${g.n} recarga${g.n === 1 ? '' : 's'}</p>
   ${gases.map((x) => `<div class="row sp" style="border-top:1px solid var(--line);padding:6px 0"><span>${fmtFecha(x.fecha)} · ${esc(x.gas)}${x.motivo ? ' · ' + esc(x.motivo) : ''}${x.pendiente ? ' <span class="badge b-pend">por enviar</span>' : ''}</span><b>${x.libras} lb</b></div>`).join('') || '<span class="mut">Sin recargas registradas</span>'}</div>
-  <h2>Hoja de vida (${regs.length})</h2>
-  ${regs.map((r) => `<div class="card"><div class="row sp"><b>${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b>${r.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}</div><p style="margin:6px 0">${esc(r.descripcion)}</p><div class="mut">${r.ejecutado_por ? 'Ejecutó: ' + esc(r.ejecutado_por) : ''}${r.recibido_por ? ' · Recibió: ' + esc(r.recibido_por) : ''}${r.supervisado_por ? ' · Supervisó: ' + esc(r.supervisado_por) : ''}</div>
+  <h2>${ic('llave', 18)} Hoja de vida (${regs.length})</h2>
+  ${regs.map((r) => `<div class="card reg ${r.tipo === 'preventivo' ? 'rp' : 'rc'}"><div class="row sp"><b>${ic(r.tipo === 'preventivo' ? 'check' : 'llave', 16)} ${fmtFecha(r.fecha)} · ${r.tipo === 'preventivo' ? 'Preventivo' : 'Correctivo'}</b>${r.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}</div><p style="margin:6px 0">${esc(r.descripcion)}</p><div class="mut">${r.ejecutado_por ? 'Ejecutó: ' + esc(r.ejecutado_por) : ''}${r.recibido_por ? ' · Recibió: ' + esc(r.recibido_por) : ''}${r.supervisado_por ? ' · Supervisó: ' + esc(r.supervisado_por) : ''}</div>
   <div class="thumbs">${fotosReg(r.id).map((f) => `<a href="${fotoSrc(f)}" target="_blank" rel="noopener"><img src="${fotoSrc(f)}" alt="${f.kind === 'soporte' ? 'Soporte del técnico' : 'Foto del trabajo'}"></a>`).join('')}</div>
   ${ver ? '' : `<div style="margin-top:8px"><a class="btn sec" style="min-height:38px" href="#/e/${n}/r/${esc(r.id)}">Corregir o borrar</a></div>`}</div>`).join('') || '<p class="mut">Aún no hay registros.</p>'}
   <details class="card" ${ver ? 'hidden' : ''}><summary><b>Editar estado, gas y novedad</b></summary>
@@ -369,8 +386,8 @@ function vCronograma() {
   const prox = grupo('proximo').sort((a, b) => a.p.faltan - b.p.faltan);
   const sin = grupo('sin');
   const dia = (x) => x.p.ultimo ? `Último: ${fmtFecha(x.p.ultimo)} · Tocaba: ${fmtFecha(x.p.proximo)}` : 'Nunca se ha registrado un preventivo';
-  const fila = (x) => `<a class="card" href="#/e/${x.e.num}"><div class="row sp"><b>Equipo ${x.e.num}</b>${badgePrev(x.p)}</div><div class="mut">${esc(cuartosDe(v, x.e.num).join(' · '))}</div><div class="mut">${dia(x)}</div></a>`;
-  app.innerHTML = `<h1>Cronograma de preventivos</h1>
+  const fila = (x) => `<a class="card est-${x.p.nivel === 'vencido' ? 'bad' : x.p.nivel === 'proximo' ? 'warn' : 'ice'}" href="#/e/${x.e.num}"><div class="row sp"><b>Equipo ${x.e.num}</b>${badgePrev(x.p)}</div><div class="mut">${esc(cuartosDe(v, x.e.num).join(' · '))}</div><div class="mut">${dia(x)}</div></a>`;
+  app.innerHTML = `<h1>${ic('cal', 24)} Cronograma de preventivos</h1>
   ${soloVer() ? '' : '<p><a class="btn full" href="#/lote">Preventivos en lote</a></p>'}
   <p class="mut">Se espera un preventivo cada ${CFG.diasPrev} días por equipo (los que están fuera de servicio no cuentan). Se calcula con el último mantenimiento tipo Preventivo de cada hoja de vida.</p>
   <h2>Vencidos (${venc.length})</h2>${venc.map(fila).join('') || '<p class="mut">Ninguno. ✔</p>'}
@@ -608,6 +625,8 @@ function comprimir(file) {
 // ---------- Rutas ----------
 function render() {
   pintarEstado();
+  const nav = $('#nav'); nav.hidden = !(sesion && D); const hh = location.hash || '#/';
+  nav.querySelectorAll('a').forEach((a, i) => a.classList.toggle('on', i === 0 ? !/^#\/(cronograma|lote|qr)/.test(hh) : hh.startsWith(a.getAttribute('href'))));
   app.classList.add('anim'); setTimeout(() => app.classList.remove('anim'), 500);
   document.querySelectorAll('.solo-tec').forEach((x) => { x.hidden = !sesion || !D || soloVer(); });
   if (!sesion) { vLogin(); return; }
