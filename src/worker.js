@@ -66,7 +66,9 @@ async function datos(env, rol) {
   const q = (sql) => env.DB.prepare(sql).all().then((r) => r.results);
   const [cuartos, equipos, ec, evaporadores, registros, gas, fotos] = await Promise.all([
     q('SELECT id,nombre FROM cuartos ORDER BY id'),
-    q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d FROM equipos WHERE retirado IS NULL ORDER BY num'),
+    // .catch: si aun no se agrego la columna en D1, la lista sigue cargando.
+    q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d,gas_destino FROM equipos WHERE retirado IS NULL ORDER BY num')
+      .catch(() => q('SELECT num,nombre,gas,estado,novedad,pendiente_r422d FROM equipos WHERE retirado IS NULL ORDER BY num')),
     q('SELECT equipo,cuarto_id FROM equipo_cuartos WHERE equipo IN (SELECT num FROM equipos WHERE retirado IS NULL)'),
     q('SELECT codigo,equipo,cuarto_id,motores FROM evaporadores WHERE equipo IN (SELECT num FROM equipos WHERE retirado IS NULL)'),
     q('SELECT id,equipo,fecha,tipo,descripcion,ejecutado_por,recibido_por,supervisado_por,creado FROM registros WHERE borrado IS NULL ORDER BY fecha DESC, creado DESC'),
@@ -163,6 +165,8 @@ async function actualizarEquipo(req, env, num) {
   if (!estado) return bad('Estado invalido');
   await env.DB.prepare('UPDATE equipos SET gas=?, estado=?, novedad=?, pendiente_r422d=?, actualizado=? WHERE num=?')
     .bind(str(b.gas, 20), estado, str(b.novedad, 300), b.pendiente_r422d ? 1 : 0, nowIso(), num).run();
+  // Un envio guardado con la version anterior no trae destino: no se toca.
+  if (b.gas_destino !== undefined) await env.DB.prepare('UPDATE equipos SET gas_destino=? WHERE num=?').bind(b.pendiente_r422d ? str(b.gas_destino, 20) : null, num).run();
   return json({ ok: true });
 }
 
