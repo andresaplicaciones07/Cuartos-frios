@@ -25,3 +25,7 @@ CREATE TABLE IF NOT EXISTS intentos (ip TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS i_reg_equipo ON registros(equipo, fecha);
 CREATE INDEX IF NOT EXISTS i_gas_equipo ON gas(equipo, fecha);
 CREATE INDEX IF NOT EXISTS i_fotos_equipo ON fotos(equipo, kind);
+CREATE TABLE IF NOT EXISTS revision_gas (
+  equipo INTEGER PRIMARY KEY REFERENCES equipos(num),
+  estado TEXT NOT NULL CHECK (estado IN ('revisar','confirmada','reparada','no_es')),
+  nota TEXT, recargas TEXT NOT NULL DEFAULT '[]', actualizado TEXT NOT NULL);
