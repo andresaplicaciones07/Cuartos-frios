@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.13
+# Mantenimiento QR — v0.14
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -110,3 +110,7 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 - "Pendiente R422D" pasa a "Cambio de gas": en cada equipo se elige el refrigerante nuevo (R407C, R422D, R507, Otro o Por definir) y la tarjeta permite filtrar por cada uno.
 - Se quitó la tarjeta "Gas por atender" (el aviso de recargas sigue en cada equipo).
 - Antes de subir, en la consola de D1 (una sola vez): `db/v0.13.sql`. Los equipos ya marcados quedan "Por definir".
+
+## v0.14.0
+- Menú inferior: indicador en píldora y pestaña "Pendientes" (solo técnico) con el número de envíos sin subir; en rojo si alguno tiene error.
+- No requiere cambios en D1.
