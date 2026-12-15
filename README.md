@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.11
+# Mantenimiento QR — v0.12
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -99,3 +99,9 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 - Tipografía: tamaños y pesos más legibles (títulos, etiquetas de formularios, insignias y chips), números alineados. Sin fuentes externas (la CSP no cambia).
 - Insignias con fondo de color (rojo, ámbar, verde, violeta); fechas de preventivo en dos recuadros (Último / Próximo); etiqueta "Próximo preventivo".
 - Pie de página sin puntos sueltos. `sw.js` pasa a v0.11.0. Sin cambios en D1 ni en `src/worker.js`.
+
+## v0.12.0
+- Las tarjetas de arriba son los filtros (se quitaron las etiquetas repetidas). Encabezado y tarjetas de equipo nuevos.
+- Un solo botón "Mantenimiento" (el gas se marca con "Se recargó gas").
+- "Posible fuga" pasa a "N recargas en 12 meses · por revisar". El técnico guarda el resultado (Por revisar, Fuga confirmada, Fuga reparada, No es fuga) y una nota; la clave de solo ver lo consulta. Se guarda la última revisión; una recarga nueva la vuelve a "Por revisar".
+- Antes de subir, en la consola de D1: ejecutar `db/v0.12.sql` (se puede repetir sin dañar nada).
