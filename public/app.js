@@ -35,10 +35,15 @@ let lote = { fecha: '', desc: 'Mantenimiento preventivo', ejec: '', rec: '', sup
 
 async function cargarLocal() { D = await kvGet('datos'); Q = await colaAll(); }
 
+// Tiempo máximo por petición: con señal mala (conectado pero sin datos) el celular puede esperar minutos sin responder.
 async function api(path, opts = {}) {
-  const r = await fetch(path, { credentials: 'same-origin', ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
-  if (r.status === 401) { sesion = false; throw Object.assign(new Error('401'), { auth: true }); }
-  return r;
+  const { timeout = 20000, ...o } = opts;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch(path, { credentials: 'same-origin', ...o, signal: ctl.signal, headers: { 'content-type': 'application/json', ...(o.headers || {}) } });
+    if (r.status === 401) { sesion = false; throw Object.assign(new Error('401'), { auth: true }); }
+    return r;
+  } finally { clearTimeout(t); }
 }
 
 async function descargar() {
@@ -51,9 +56,17 @@ async function descargar() {
     return true;
   } catch (e) { if (!e.auth) online = false; return false; }
 }
-function precargarFotos() {
+let precargando = false;
+async function precargarFotos() {
   // Descarga las fotos de equipos para verlas sin internet (el service worker las guarda).
-  (D.fotos || []).slice(-150).forEach((f) => fetch('/api/foto/' + f.id).catch(() => {}));
+  // Solo 3 a la vez y solo las que faltan, para no tapar las peticiones importantes con señal mala.
+  if (precargando || !('caches' in window)) return;
+  precargando = true;
+  try {
+    const urls = (D.fotos || []).slice(-150).map((f) => '/api/foto/' + f.id); let i = 0;
+    const w = async () => { while (i < urls.length && navigator.onLine) { const u = urls[i++]; if (await caches.match(u)) continue; await fetch(u).catch(() => {}); } };
+    await Promise.all([w(), w(), w()]);
+  } finally { precargando = false; }
 }
 
 // ---------- Cola de envios ----------
@@ -78,7 +91,7 @@ async function sincronizar() {
       for (const it of items) {
         const url = urlDe(it);
         let r;
-        try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload) }); }
+        try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload), timeout: it.kind === 'foto' ? 60000 : 30000 }); }
         catch (e) { if (e.auth) { render(); } sinRed = true; break; }
         if (r.ok) { await colaDel(it.qid); Q = Q.filter((x) => x.qid !== it.qid); enviados++; pintarEstado(); }
         else if (r.status >= 400 && r.status < 500) { it.error = (await r.json().catch(() => ({}))).error || 'Rechazado'; await colaPut(it); }
@@ -699,11 +712,11 @@ function render() {
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 window.addEventListener('online', () => { online = true; pintarEstado(); sincronizar(); descargar().then(refrescar); });
 window.addEventListener('offline', () => { online = false; pintarEstado(); });
-$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; const r = await fetch('/api/logout', { method: 'POST' }).catch(() => null); if (!r || !r.ok) { alert('Necesitas señal para cerrar la sesión.'); return; } if ('caches' in window) { for (const k of await caches.keys()) { const c = await caches.open(k); for (const q of await c.keys()) if (q.url.includes('/api/foto/')) await c.delete(q); } } await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; enviado = false; lote.sel.clear(); lote.ejec = lote.rec = lote.sup = ''; render(); };
+$('#salir').onclick = async (e) => { e.preventDefault(); if (Q.length && !confirm('Hay envíos pendientes en este celular. Si sales sin enviarlos se perderán. ¿Salir?')) return; const r = await api('/api/logout', { method: 'POST', timeout: 8000 }).catch(() => null); if (!r || !r.ok) { alert('Necesitas señal para cerrar la sesión.'); return; } if ('caches' in window) { for (const k of await caches.keys()) { const c = await caches.open(k); for (const q of await c.keys()) if (q.url.includes('/api/foto/')) await c.delete(q); } } await kvSet('datos', null); for (const i of Q) await colaDel(i.qid); Q = []; D = null; sesion = false; enviado = false; lote.sel.clear(); lote.ejec = lote.rec = lote.sup = ''; render(); };
 setInterval(() => { if (Q.some((i) => !i.error)) sincronizar(); }, 30000);
 
 (async function init() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) { const tenia = !!navigator.serviceWorker.controller; let rec = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (tenia && !rec) { rec = true; location.reload(); } }); navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => {}); }
   await cargarLocal();
   pintarEstado();
   if (D) render();
