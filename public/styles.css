@@ -146,3 +146,24 @@ footer a[hidden]{display:none}
 table{font-size:14.5px}th{font-size:13px;font-weight:650;color:var(--mut)}
 .msg{font-size:14.5px;border-radius:12px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+
+/* v0.12 — tarjetas-filtro, encabezado con logo y tarjetas de equipo compactas */
+.brand{gap:10px;font-size:17px;line-height:1.2;min-width:0}.brand small{display:block;font-size:12px;font-weight:500;opacity:.8}
+.logo{display:flex;width:40px;height:40px;border-radius:11px;align-items:center;justify-content:center;background:#fff;color:#3b4fd0;flex:none}
+.estado{font-size:12px;text-align:center}
+button.kpi{position:relative;min-width:0;font:inherit;color:inherit;text-align:left}
+.kpi span{display:block;font-size:13px;line-height:1.3}
+.kpi .kico{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--pri2)}
+.kpi .kico .ic{margin:0}
+.kpi.k-ok b,.kpi.k-ok .kico{color:var(--ok)}.kpi.k-bad b,.kpi.k-bad .kico{color:var(--bad)}.kpi.k-warn b,.kpi.k-warn .kico{color:var(--warn)}.kpi.k-pend b,.kpi.k-pend .kico{color:var(--pend)}.kpi.k-ice b,.kpi.k-ice .kico{color:var(--ice)}
+.kpi.k-cero{border-left-color:var(--line)}.kpi.k-cero b,.kpi.k-cero .kico{color:var(--mut)}
+.busca{display:grid;gap:8px}.campo{position:relative}.campo .ic{position:absolute;left:13px;top:14px;color:var(--mut)}.campo input[type=search]{padding-left:42px}
+.acciones{margin:8px 0 14px}.acciones .btn{flex:1;border-radius:99px}
+a.card.eq{padding:12px 14px}.eqic{width:40px;height:40px}
+.recg{display:flex;align-items:center;gap:10px;margin-top:4px}.recg .gasbar{flex:1;margin:0}
+.badge.b-ok,.badge.b-bad,.badge.b-warn{white-space:normal}
+@media (min-width:640px){.busca{grid-template-columns:2fr 1fr}.kpis{grid-template-columns:repeat(3,1fr)}.lista{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lista .card{margin:0}}
+a.card.eq{display:flex}
+header{padding:10px 12px}.brand>span:last-child{white-space:nowrap;font-size:16px}
+.estado{font-size:11.5px;padding:5px 9px;line-height:1.3}
+.acciones .btn{font-size:14px;padding:0 8px}

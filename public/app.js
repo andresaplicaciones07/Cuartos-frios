@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.10.1', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.12.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,7 +28,9 @@ let online = navigator.onLine;
 let sesion = true;
 let sincronizando = false;
 let aviso = '';
-let enviado = false;    // muestra "Enviado" despues de vaciar la cola
+let enviado = false;    // pinta verde despues de vaciar la cola
+let sincronizado = false; // ya se bajaron los datos del servidor en esta apertura
+let borradorRev = null; // revision de gas sin guardar: un refresco no la borra
 let lote = { fecha: '', desc: 'Mantenimiento preventivo', ejec: '', rec: '', sup: '', cuarto: '', sel: new Set() };
 
 async function cargarLocal() { D = await kvGet('datos'); Q = await colaAll(); }
@@ -43,7 +45,7 @@ async function descargar() {
   try {
     const r = await api('/api/datos');
     if (!r.ok) throw new Error('http ' + r.status);
-    D = await r.json(); sesion = true; online = true;
+    D = await r.json(); sesion = true; online = true; sincronizado = true;
     await kvSet('datos', D);
     precargarFotos();
     return true;
@@ -60,8 +62,8 @@ async function encolar(kind, payload) {
   await colaPut(it); Q.push(it); enviado = false; pintarEstado();
   sincronizar();
 }
-const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4, regrec: 5 };
-const urlDe = (it) => ({ registro: '/api/registro', foto: '/api/foto', equipo: '/api/equipo/' + it.payload.num,
+const ORDEN = { registro: 0, foto: 1, equipo: 2, regedit: 3, regdel: 4, regrec: 5, revision: 6 };
+const urlDe = (it) => ({ registro: '/api/registro', foto: '/api/foto', equipo: '/api/equipo/' + it.payload.num, revision: '/api/equipo/' + it.payload.num + '/revision',
   regedit: '/api/registro/' + it.payload.id + '/editar', regdel: '/api/registro/' + it.payload.id + '/borrar', regrec: '/api/registro/' + it.payload.id + '/recuperar' }[it.kind]);
 const colaQuitar = async (fn) => { for (const it of Q.filter(fn)) await colaDel(it.qid); Q = Q.filter((x) => !fn(x)); };
 async function sincronizar() {
@@ -96,7 +98,7 @@ function refrescar() {
 
 // ---------- Datos combinados (servidor + pendientes) ----------
 function vista() {
-  const v = { cuartos: D.cuartos, equipos: D.equipos.map((e) => ({ ...e })), ec: D.equipo_cuartos, evap: D.evaporadores, registros: D.registros.map((r) => ({ ...r })), gas: D.gas.map((g) => ({ ...g })), fotos: [...D.fotos] };
+  const v = { cuartos: D.cuartos, equipos: D.equipos.map((e) => ({ ...e })), ec: D.equipo_cuartos, evap: D.evaporadores, registros: D.registros.map((r) => ({ ...r })), gas: D.gas.map((g) => ({ ...g })), fotos: [...D.fotos], revisiones: (D.revisiones || []).map((r) => ({ ...r })) };
   const pend = new Set();
   for (const it of Q) {
     const p = it.payload;
@@ -107,6 +109,10 @@ function vista() {
       v.fotos.push({ id: p.id, equipo: p.equipo, registro_id: p.registro_id, kind: p.kind, creado: '9', local: 'data:' + p.mime + ';base64,' + p.b64 });
     } else if (it.kind === 'equipo') {
       const e = v.equipos.find((x) => x.num === p.num); if (e) { Object.assign(e, { gas: p.gas, estado: p.estado, novedad: p.novedad, pendiente_r422d: p.pendiente_r422d ? 1 : 0 }); }
+      pend.add(p.num);
+    } else if (it.kind === 'revision') {
+      v.revisiones = v.revisiones.filter((x) => x.equipo !== p.num);
+      v.revisiones.push({ equipo: p.num, estado: p.estado, nota: p.nota, recargas: p.recargas, pendiente: true });
       pend.add(p.num);
     } else if (it.kind === 'regedit') {
       const r = v.registros.find((x) => x.id === p.id);
@@ -128,8 +134,13 @@ function infoGas(v, n) {
   const lim = new Date(Date.now() - CFG.diasFuga * 864e5).toISOString().slice(0, 10);
   const rec = v.gas.filter((g) => g.equipo === n && g.fecha >= lim);
   const lb = rec.reduce((s, g) => s + Number(g.libras), 0);
-  const nivel = rec.length >= CFG.fugaAlto ? 'alto' : rec.length >= CFG.fugaAtencion ? 'atencion' : 'ok';
-  return { n: rec.length, lb, nivel };
+  // La app solo cuenta recargas: si hay fuga o no, lo dice el tecnico. Una recarga nueva vuelve a "por revisar".
+  const rev = (v.revisiones || []).find((x) => x.equipo === n);
+  const vale = !!rev && rec.every((g) => rev.recargas.includes(g.id));
+  const estado = vale ? rev.estado : 'revisar';
+  const aviso = rec.length >= CFG.fugaAtencion || estado === 'confirmada';
+  const nivel = estado === 'confirmada' ? 'alto' : aviso && estado === 'revisar' ? 'atencion' : 'ok';
+  return { n: rec.length, lb, nivel, aviso, estado, rev, vale, ids: rec.map((g) => g.id) };
 }
 // Cronograma: el proximo preventivo toca diasPrev dias despues del ultimo preventivo registrado.
 function infoPrev(v, n) {
@@ -145,7 +156,8 @@ function infoPrev(v, n) {
   return { nivel, ultimo, proximo, dias, faltan };
 }
 const badgePrev = (p) => p.nivel === 'vencido' ? '<span class="badge b-bad">Preventivo vencido hace ' + (-p.faltan) + ' d</span>' : p.nivel === 'proximo' ? '<span class="badge b-warn">Preventivo en ' + p.faltan + ' d</span>' : p.nivel === 'sin' ? '<span class="badge">Sin preventivo registrado</span>' : '';
-const badgeFuga = (g) => g.nivel === 'alto' ? '<span class="badge b-bad">Posible fuga: ' + g.n + ' recargas/año</span>' : g.nivel === 'atencion' ? '<span class="badge b-warn">Revisar fuga: ' + g.n + ' recargas/año</span>' : '';
+const REV = { revisar: 'Por revisar', confirmada: 'Fuga confirmada', reparada: 'Fuga reparada', no_es: 'No es fuga' };
+const badgeFuga = (g) => !g.aviso ? '' : g.estado === 'confirmada' ? '<span class="badge b-bad">Fuga confirmada</span>' : g.estado === 'revisar' ? '<span class="badge b-warn">' + g.n + ' recargas en 12 meses · por revisar</span>' : '<span class="badge b-ok">' + REV[g.estado] + '</span>';
 // v0.10: iconos propios (trazo, heredan el color del texto)
 const ICO = {
   copo: '<path d="M12 2v20M4 7l16 10M20 7L4 17M9.5 3.8L12 6l2.5-2.2M9.5 20.2L12 18l2.5 2.2"/>',
@@ -157,7 +169,11 @@ const ICO = {
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
-  lista: '<path d="M4 6h16M4 12h16M4 18h10"/>'
+  lista: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  lupa: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  apagado: '<path d="M12 3v9M7 6a8 8 0 1 0 10 0"/>',
+  cambio: '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/>'
 };
 const ic = (n, s = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
 $('#nav').innerHTML = [['#/', 'fan', 'Equipos'], ['#/cronograma', 'cal', 'Cronograma'], ['#/qr', 'qr', 'QR']].map(([h, i, t]) => `<a href="${h}">${ic(i, 24)}<span>${t}</span></a>`).join('');
@@ -176,7 +192,7 @@ function pintarEstado() {
   const el = $('#estado'); const n = Q.length; const err = Q.filter((i) => i.error).length;
   el.className = 'estado' + (!online ? ' off' : n ? ' pend' : enviado ? ' ok' : '');
   if (online && sincronizando && n > err) el.textContent = `Enviando… ${n - err}`;
-  else el.textContent = (!online ? 'Sin conexión' : 'En línea') + (n ? ` · ${n} por enviar${err ? ' (' + err + ' con error)' : ''}` : enviado ? ' · Enviado ✓' : '');
+  else el.textContent = (!online ? 'Sin conexión' : 'En línea') + (n ? ` · ${n} por enviar${err ? ' (' + err + ' con error)' : ''}` : online && sincronizado ? ' · Sincronizado ✓' : '');
 }
 
 function vLogin() {
@@ -193,7 +209,6 @@ function vLogin() {
 
 function vLista() {
   const v = vista();
-  const chip = (k, t) => `<button class="chip ${filtro.chips.has(k) ? 'on' : ''}" data-chip="${k}">${t}</button>`;
   const lista = v.equipos.filter((e) => {
     const cs = cuartosDe(v, e.num); const g = infoGas(v, e.num);
     if (filtro.q && !(String(e.num) === filtro.q.trim() || (String(e.num).startsWith(filtro.q.trim()) && /^\d+$/.test(filtro.q.trim())) || cs.join(' ').toLowerCase().includes(filtro.q.toLowerCase()))) return false;
@@ -205,21 +220,31 @@ function vLista() {
     if (filtro.chips.has('sinprev') && infoPrev(v, e.num).nivel !== 'sin') return false;
     return true;
   });
-  const act = v.equipos.filter((e) => e.estado !== 'fuera_servicio');
-  const nVenc = act.filter((e) => infoPrev(v, e.num).nivel === 'vencido').length;
-  const nFuga = v.equipos.filter((e) => infoGas(v, e.num).nivel !== 'ok').length;
-  const kpi = (cls, n, t, chip) => chip ? `<button class="kpi ${cls} ${filtro.chips.has(chip) ? 'on' : ''}" data-chip="${chip}"><b>${n}</b><span>${t}</span></button>` : `<div class="kpi ${cls}"><b>${n}</b><span>${t}</span></div>`;
-  app.innerHTML = `<div class="kpis">${kpi('k-ok', act.length, 'Equipos activos')}${kpi(nVenc ? 'k-bad' : 'k-ok', nVenc, 'Preventivos vencidos', 'venc')}${kpi(nFuga ? 'k-warn' : 'k-ok', nFuga, 'Posibles fugas', 'fuga')}${kpi(Q.length ? 'k-pend' : 'k-ok', Q.length, 'Por enviar')}</div>
+  const cuenta = (f) => v.equipos.filter(f).length;
+  const kpi = (cls, ico, n, t, k) => {
+    const on = k ? filtro.chips.has(k) : !filtro.chips.size;
+    return `<button class="kpi ${n ? cls : 'k-cero'} ${on ? 'on' : ''}" data-chip="${k}" aria-pressed="${on}"><span class="kico">${ic(ico, 20)}</span><b>${n}</b><span>${t}</span></button>`;
+  };
+  app.innerHTML = `<div class="kpis">${kpi('k-ok', 'copo', v.equipos.length, 'Todos los equipos', '')}${kpi('k-bad', 'apagado', cuenta((e) => e.estado === 'fuera_servicio'), 'Fuera de servicio', 'fuera')}${kpi('k-bad', 'alerta', cuenta((e) => infoPrev(v, e.num).nivel === 'vencido'), 'Preventivo vencido', 'venc')}${kpi('k-ice', 'reloj', cuenta((e) => infoPrev(v, e.num).nivel === 'sin'), 'Sin preventivo', 'sinprev')}${kpi('k-warn', 'gas', cuenta((e) => infoGas(v, e.num).nivel !== 'ok'), 'Gas por atender', 'fuga')}${kpi('k-pend', 'cambio', cuenta((e) => e.pendiente_r422d), 'Pendiente R422D', 'r422')}</div>
   <h1>${ic('fan', 24)} Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
-  <input type="search" id="q" placeholder="Número de equipo o nombre del cuarto" value="${esc(filtro.q)}" inputmode="search">
-  <select id="fc" style="margin-top:8px"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
-  ${soloVer() ? '' : '<div class="row" style="margin-top:8px"><a class="btn sec" style="flex:1" href="#/lote">Preventivos en lote</a><a class="btn sec" style="flex:1" href="#/admin">+ Equipo nuevo</a></div>'}
-  <div class="chips">${chip('fuera', 'Fuera de servicio')}${chip('r422', 'Pendiente R422D')}${chip('fuga', 'Posible fuga')}${chip('venc', 'Preventivo vencido')}${chip('sinprev', 'Sin preventivo')}</div>
-  ${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num);
-    return `<a class="card eq est-${estadoEq(e, g, infoPrev(v, e.num))}" href="#/e/${e.num}"><span class="eqic">${ic('fan', 26)}</span><div class="eqb"><div class="row sp"><b>Equipo ${e.num}</b><span class="mut">${esc(e.estado === 'fuera_servicio' ? 'Fuera de servicio' : e.gas || '')}</span></div><div class="mut">${esc(cs.join(' · '))}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : ''}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente R422D</span>' : ''}${badgeFuga(g)}${badgePrev(infoPrev(v, e.num))}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div></a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}`;
+  <div class="busca"><div class="campo">${ic('lupa', 20)}<input type="search" id="q" placeholder="Buscar equipo o cuarto" value="${esc(filtro.q)}" inputmode="search" aria-label="Buscar equipo o cuarto"></div>
+  <select id="fc" aria-label="Cuarto"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div>
+  ${soloVer() ? '' : '<div class="row acciones"><a class="btn sec" href="#/admin">+ Equipo nuevo</a><a class="btn" href="#/lote">Preventivos en lote</a></div>'}
+  <div class="lista">${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num); const p = infoPrev(v, e.num); const nev = v.evap.filter((x) => x.equipo === e.num).length;
+    return `<a class="card eq est-${estadoEq(e, g, p)}" href="#/e/${e.num}"><span class="eqic">${ic('fan', 24)}</span><div class="eqb"><b>Equipo ${e.num}</b><div class="mut">${esc(cs.join(' · '))}</div><div class="mut">Gas: ${esc(e.gas || 'sin definir')} · ${nev} evaporador${nev === 1 ? '' : 'es'}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : '<span class="badge b-ok">En servicio</span>'}${e.pendiente_r422d ? '<span class="badge b-pend">Pendiente R422D</span>' : ''}${badgeFuga(g)}${p.nivel === 'ok' ? '<span class="badge b-ok">Preventivo al día (' + p.faltan + ' d)</span>' : badgePrev(p)}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}${g.n ? '<div class="recg"><span class="mut">Recargas de gas: ' + g.n + '</span>' + gasBar(g) + '</div>' : ''}</div></a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}</div>`;
   $('#q').oninput = (e) => { filtro.q = e.target.value; const p = e.target.selectionStart; vLista(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   $('#fc').onchange = (e) => { filtro.cuarto = e.target.value; vLista(); };
-  app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
+  app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; if (!k) filtro.chips.clear(); else filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
+}
+
+function tarjetaRev(n, g, ver) {
+  if (!g.aviso && !(g.rev && g.vale && g.n)) return '';
+  const b = borradorRev?.num === n ? borradorRev : { num: n, estado: g.estado, nota: g.vale ? g.rev.nota || '' : '' };
+  const nueva = g.rev && !g.vale ? `<p class="mut">Hubo una recarga después de la última revisión (${REV[g.rev.estado]}${g.rev.nota ? ': ' + esc(g.rev.nota) : ''}).</p>` : '';
+  const cab = `<div class="card" id="rev">${badgeFuga(g) || '<span class="badge b-ok">' + REV[g.estado] + '</span>'}${g.rev?.pendiente ? '<span class="badge b-pend">por enviar</span>' : ''}${nueva}`;
+  if (ver) return cab + (g.vale && g.rev.nota ? `<p>${esc(g.rev.nota)}</p>` : '') + '</div>';
+  return cab + `<label for="rest">Resultado de la revisión</label><select id="rest">${Object.entries(REV).map(([k, t]) => `<option value="${k}" ${k === b.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label for="rnota">Nota</label><input id="rnota" type="text" maxlength="300" value="${esc(b.nota)}" placeholder="Ej: válvula cambiada"><p><button class="btn full" id="rsave">Guardar revisión</button></p></div>`;
 }
 
 function vFicha(n) {
@@ -245,11 +270,12 @@ function vFicha(n) {
     <div class="row" style="margin-top:10px">${ver ? '' : '<label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label>'}<button class="btn sec" id="ver-qr">Ver QR</button></div>
     <div id="qrbox"></div>
   </div>
-  ${ver ? '' : `<div class="row"><a class="btn" style="flex:1" href="#/e/${n}/nuevo">${ic('llave', 18)} Mantenimiento</a><a class="btn sec" style="flex:1" href="#/e/${n}/nuevo?gas=1">${ic('gas', 18)} Recarga de gas</a></div>`}
+  ${ver ? '' : `<a class="btn full" href="#/e/${n}/nuevo">${ic('llave', 18)} Mantenimiento</a>`}
   <p><a class="btn sec full" style="color:var(--bad);border-color:var(--bad)" href="#/e/${n}/falla">${ic('alerta', 18)} Avisar falla por WhatsApp</a></p>
   <h2>${ic('fan', 18)} Evaporadores (${ev.length})</h2>
   <div class="card"><table><tr><th>Código</th><th>Cuarto</th><th>Motores</th></tr>${ev.map((x) => `<tr><td><b>${esc(x.codigo)}</b></td><td>${esc(v.cuartos.find((c) => c.id === x.cuarto_id)?.nombre)}</td><td>${x.motores ?? ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Sin evaporadores</td></tr>'}</table></div>
   <h2>${ic('gas', 18)} Control de gas</h2>
+  ${tarjetaRev(n, g, ver)}
   <div class="card">${gasBar(g)}<p style="margin:0 0 6px"><b>${g.lb} lb</b> en los últimos 12 meses · ${g.n} recarga${g.n === 1 ? '' : 's'}</p>
   ${gases.map((x) => `<div class="row sp" style="border-top:1px solid var(--line);padding:6px 0"><span>${fmtFecha(x.fecha)} · ${esc(x.gas)}${x.motivo ? ' · ' + esc(x.motivo) : ''}${x.pendiente ? ' <span class="badge b-pend">por enviar</span>' : ''}</span><b>${x.libras} lb</b></div>`).join('') || '<span class="mut">Sin recargas registradas</span>'}</div>
   <h2>${ic('llave', 18)} Hoja de vida (${regs.length})</h2>
@@ -263,6 +289,11 @@ function vFicha(n) {
     <label for="en">Novedad</label><input id="en" type="text" value="${esc(e.novedad)}">
     <p><button class="btn full" id="gE">Guardar cambios</button></p></details>
   ${ver ? '' : `<p><a class="btn sec full" href="#/admin/${n}">Editar cuartos y evaporadores / retirar</a></p>`}`;
+  if ($('#rsave')) {
+    const anotar = () => { borradorRev = { num: n, estado: $('#rest').value, nota: $('#rnota').value }; };
+    $('#rest').onchange = anotar; $('#rnota').oninput = anotar;
+    $('#rsave').onclick = async () => { $('#rsave').disabled = true; const estado = $('#rest').value, nota = $('#rnota').value.trim(); borradorRev = null; await encolar('revision', { num: n, estado, nota, recargas: g.ids }); vFicha(n); };
+  }
   $('#ver-qr').onclick = () => { const url = CFG.baseUrl + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#qrbox').insertAdjacentHTML('beforeend', `<p><a class="btn full" href="#/qr/${n}">Imprimir este QR</a></p>`); $('#ver-qr').hidden = true; };
   if (!ver) $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
   $('#gE').onclick = async () => { await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: $('#er').checked }); location.hash = '#/e/' + n; render(); };
@@ -543,7 +574,7 @@ function vPendientes() {
   <p class="mut">${online ? 'Hay conexión.' : 'Sin conexión: se enviarán solos al volver la señal.'}</p>
   <div class="row"><button class="btn" id="sync" ${Q.length ? '' : 'disabled'}>Enviar ahora</button><button class="btn sec" id="bajar">Actualizar datos</button></div>
   <div id="pmsg" class="msg" ${aviso ? '' : 'hidden'}>${esc(aviso)}</div>
-  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo', regedit: 'Corrección de registro', regdel: 'Borrado de registro', regrec: 'Recuperar registro' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
+  ${Q.map((i) => `<div class="card"><b>${{ registro: 'Mantenimiento', foto: 'Foto', equipo: 'Cambio de equipo', revision: 'Revisión de gas', regedit: 'Corrección de registro', regdel: 'Borrado de registro', regrec: 'Recuperar registro' }[i.kind]}</b> · Equipo ${i.payload.equipo ?? i.payload.num}${i.error ? `<div class="msg err">${esc(i.error)}</div><button class="btn sec" data-del="${i.qid}">Descartar</button>` : ''}</div>`).join('') || '<p>No hay nada pendiente. ✔</p>'}`;
   $('#sync').onclick = async () => { await sincronizar(); };
   $('#bajar').onclick = async () => { const ok = await descargar(); aviso = ok ? 'Datos actualizados.' : 'No se pudo conectar.'; render(); };
   app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await colaDel(b.dataset.del); Q = Q.filter((x) => x.qid !== b.dataset.del); pintarEstado(); render(); });
