@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.14
+# Mantenimiento QR — v0.16
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -114,3 +114,9 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 ## v0.14.0
 - Menú inferior: indicador en píldora y pestaña "Pendientes" (solo técnico) con el número de envíos sin subir; en rojo si alguno tiene error.
 - No requiere cambios en D1.
+
+## v0.16.0
+- Vista previa al compartir el enlace por WhatsApp: etiquetas `og:` en `index.html` (nombre, descripción y el ícono de 512 px, que pesa unos 5 KB; WhatsApp pide menos de 600 KB). La app sigue con `noindex`. Si cambia la URL oficial, editar `og:url` y `og:image` (y `CFG.baseUrl`).
+- Registro de errores: el servidor anota los fallos 500 y los celulares avisan de errores de la app y de envíos rechazados (máx. 5 por apertura, solo con señal). Pantalla "Errores" en el pie (solo técnico): últimos 100, se conservan 30 días y 300 filas. No se guarda ninguna clave, foto ni texto de los registros.
+- Antes de subir, en la consola de D1 (una sola vez): `db/v0.16.sql`. Si no se ejecuta, la app sigue funcionando; solo no se anotan errores.
+- `sw.js` pasa a v0.16.0.
