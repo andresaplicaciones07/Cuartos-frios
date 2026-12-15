@@ -1,4 +1,4 @@
-# Mantenimiento QR — v0.12
+# Mantenimiento QR — v0.13
 
 App web (línea C, clase 3: GitHub + Cloudflare Workers + D1) para la hoja de vida de equipos de refrigeración de C.I. Maxiflores.
 Funciona SIN INTERNET: lo que se anota sin señal queda en el celular y se envía solo cuando vuelve la conexión.
@@ -105,3 +105,8 @@ El panel NO tiene botón de restaurar. Si un cambio daña la base, D1 -> Time Tr
 - Un solo botón "Mantenimiento" (el gas se marca con "Se recargó gas").
 - "Posible fuga" pasa a "N recargas en 12 meses · por revisar". El técnico guarda el resultado (Por revisar, Fuga confirmada, Fuga reparada, No es fuga) y una nota; la clave de solo ver lo consulta. Se guarda la última revisión; una recarga nueva la vuelve a "Por revisar".
 - Antes de subir, en la consola de D1: ejecutar `db/v0.12.sql` (se puede repetir sin dañar nada).
+
+## v0.13.0
+- "Pendiente R422D" pasa a "Cambio de gas": en cada equipo se elige el refrigerante nuevo (R407C, R422D, R507, Otro o Por definir) y la tarjeta permite filtrar por cada uno.
+- Se quitó la tarjeta "Gas por atender" (el aviso de recargas sigue en cada equipo).
+- Antes de subir, en la consola de D1 (una sola vez): `db/v0.13.sql`. Los equipos ya marcados quedan "Por definir".
