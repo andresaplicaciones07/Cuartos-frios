@@ -167,3 +167,7 @@ a.card.eq{display:flex}
 header{padding:10px 12px}.brand>span:last-child{white-space:nowrap;font-size:16px}
 .estado{font-size:11.5px;padding:5px 9px;line-height:1.3}
 .acciones .btn{font-size:14px;padding:0 8px}
+
+/* v0.13 — cinco tarjetas */
+.kpis .kpi:first-child{grid-column:1/-1}
+@media (min-width:640px){.kpis{grid-template-columns:repeat(5,1fr)}.kpis .kpi:first-child{grid-column:auto}.kpi .kico{display:none}}

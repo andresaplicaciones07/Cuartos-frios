@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.12.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.13.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,7 +108,7 @@ function vista() {
     } else if (it.kind === 'foto') {
       v.fotos.push({ id: p.id, equipo: p.equipo, registro_id: p.registro_id, kind: p.kind, creado: '9', local: 'data:' + p.mime + ';base64,' + p.b64 });
     } else if (it.kind === 'equipo') {
-      const e = v.equipos.find((x) => x.num === p.num); if (e) { Object.assign(e, { gas: p.gas, estado: p.estado, novedad: p.novedad, pendiente_r422d: p.pendiente_r422d ? 1 : 0 }); }
+      const e = v.equipos.find((x) => x.num === p.num); if (e) { Object.assign(e, { gas: p.gas, estado: p.estado, novedad: p.novedad, pendiente_r422d: p.pendiente_r422d ? 1 : 0 }); if (p.gas_destino !== undefined) e.gas_destino = p.gas_destino; }
       pend.add(p.num);
     } else if (it.kind === 'revision') {
       v.revisiones = v.revisiones.filter((x) => x.equipo !== p.num);
@@ -177,16 +177,19 @@ const ICO = {
 };
 const ic = (n, s = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
 $('#nav').innerHTML = [['#/', 'fan', 'Equipos'], ['#/cronograma', 'cal', 'Cronograma'], ['#/qr', 'qr', 'QR']].map(([h, i, t]) => `<a href="${h}">${ic(i, 24)}<span>${t}</span></a>`).join('');
-const txtEstado = { bad: 'Atención', warn: 'Revisar', ice: 'Pend. R422D', ok: 'En servicio' };
+const txtEstado = { bad: 'Atención', warn: 'Revisar', ice: 'Cambio de gas', ok: 'En servicio' };
 // v0.9: color de estado del equipo (franja de la tarjeta) y barra de recargas de gas
 const estadoEq = (e, g, p) => e.estado === 'fuera_servicio' || g.nivel === 'alto' || p.nivel === 'vencido' ? 'bad'
   : g.nivel === 'atencion' || p.nivel === 'proximo' ? 'warn' : e.pendiente_r422d ? 'ice' : 'ok';
+const GASES = ['R407C', 'R422D', 'R507'];
+const destino = (e) => e.gas_destino || 'Por definir';
+const badgeCambio = (e) => !e.pendiente_r422d ? '' : '<span class="badge b-pend">' + (e.gas_destino ? 'Cambio: ' + esc(e.gas || '?') + ' → ' + esc(e.gas_destino) : 'Cambio de gas: por definir') + '</span>';
 const gasBar = (g) => `<div class="gasbar ${g.nivel}" aria-label="${g.n} recargas en 12 meses">${[0, 1, 2].map((i) => `<i class="${i < g.n ? 'f' : ''}"></i>`).join('')}</div>`;
 const fotoSrc = (f) => f.local || '/api/foto/' + f.id;
 const soloVer = () => D?.rol === 'v';
 
 // ---------- Pantallas ----------
-let filtro = { q: '', cuarto: '', chips: new Set() };
+let filtro = { q: '', cuarto: '', destino: '', chips: new Set() };
 
 function pintarEstado() {
   const el = $('#estado'); const n = Q.length; const err = Q.filter((i) => i.error).length;
@@ -214,8 +217,7 @@ function vLista() {
     if (filtro.q && !(String(e.num) === filtro.q.trim() || (String(e.num).startsWith(filtro.q.trim()) && /^\d+$/.test(filtro.q.trim())) || cs.join(' ').toLowerCase().includes(filtro.q.toLowerCase()))) return false;
     if (filtro.cuarto && !v.ec.some((x) => x.equipo === e.num && String(x.cuarto_id) === filtro.cuarto)) return false;
     if (filtro.chips.has('fuera') && e.estado !== 'fuera_servicio') return false;
-    if (filtro.chips.has('r422') && !e.pendiente_r422d) return false;
-    if (filtro.chips.has('fuga') && g.nivel === 'ok') return false;
+    if (filtro.chips.has('r422') && (!e.pendiente_r422d || (filtro.destino && destino(e) !== filtro.destino))) return false;
     if (filtro.chips.has('venc') && infoPrev(v, e.num).nivel !== 'vencido') return false;
     if (filtro.chips.has('sinprev') && infoPrev(v, e.num).nivel !== 'sin') return false;
     return true;
@@ -225,16 +227,18 @@ function vLista() {
     const on = k ? filtro.chips.has(k) : !filtro.chips.size;
     return `<button class="kpi ${n ? cls : 'k-cero'} ${on ? 'on' : ''}" data-chip="${k}" aria-pressed="${on}"><span class="kico">${ic(ico, 20)}</span><b>${n}</b><span>${t}</span></button>`;
   };
-  app.innerHTML = `<div class="kpis">${kpi('k-ok', 'copo', v.equipos.length, 'Todos los equipos', '')}${kpi('k-bad', 'apagado', cuenta((e) => e.estado === 'fuera_servicio'), 'Fuera de servicio', 'fuera')}${kpi('k-bad', 'alerta', cuenta((e) => infoPrev(v, e.num).nivel === 'vencido'), 'Preventivo vencido', 'venc')}${kpi('k-ice', 'reloj', cuenta((e) => infoPrev(v, e.num).nivel === 'sin'), 'Sin preventivo', 'sinprev')}${kpi('k-warn', 'gas', cuenta((e) => infoGas(v, e.num).nivel !== 'ok'), 'Gas por atender', 'fuga')}${kpi('k-pend', 'cambio', cuenta((e) => e.pendiente_r422d), 'Pendiente R422D', 'r422')}</div>
+  app.innerHTML = `<div class="kpis">${kpi('k-ok', 'copo', v.equipos.length, 'Todos los equipos', '')}${kpi('k-bad', 'apagado', cuenta((e) => e.estado === 'fuera_servicio'), 'Fuera de servicio', 'fuera')}${kpi('k-bad', 'alerta', cuenta((e) => infoPrev(v, e.num).nivel === 'vencido'), 'Preventivo vencido', 'venc')}${kpi('k-ice', 'reloj', cuenta((e) => infoPrev(v, e.num).nivel === 'sin'), 'Sin preventivo', 'sinprev')}${kpi('k-pend', 'cambio', cuenta((e) => e.pendiente_r422d), 'Cambio de gas', 'r422')}</div>
+  ${filtro.chips.has('r422') ? subfiltro(v) : ''}
   <h1>${ic('fan', 24)} Equipos <span class="mut">(${lista.length} de ${v.equipos.length})</span></h1>
   <div class="busca"><div class="campo">${ic('lupa', 20)}<input type="search" id="q" placeholder="Buscar equipo o cuarto" value="${esc(filtro.q)}" inputmode="search" aria-label="Buscar equipo o cuarto"></div>
   <select id="fc" aria-label="Cuarto"><option value="">Todos los cuartos</option>${v.cuartos.map((c) => `<option value="${c.id}" ${String(c.id) === filtro.cuarto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div>
   ${soloVer() ? '' : '<div class="row acciones"><a class="btn sec" href="#/admin">+ Equipo nuevo</a><a class="btn" href="#/lote">Preventivos en lote</a></div>'}
   <div class="lista">${lista.map((e) => { const g = infoGas(v, e.num); const cs = cuartosDe(v, e.num); const p = infoPrev(v, e.num); const nev = v.evap.filter((x) => x.equipo === e.num).length;
-    return `<a class="card eq est-${estadoEq(e, g, p)}" href="#/e/${e.num}"><span class="eqic">${ic('fan', 24)}</span><div class="eqb"><b>Equipo ${e.num}</b><div class="mut">${esc(cs.join(' · '))}</div><div class="mut">Gas: ${esc(e.gas || 'sin definir')} · ${nev} evaporador${nev === 1 ? '' : 'es'}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : '<span class="badge b-ok">En servicio</span>'}${e.pendiente_r422d ? '<span class="badge b-pend">Pendiente R422D</span>' : ''}${badgeFuga(g)}${p.nivel === 'ok' ? '<span class="badge b-ok">Preventivo al día (' + p.faltan + ' d)</span>' : badgePrev(p)}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}${g.n ? '<div class="recg"><span class="mut">Recargas de gas: ' + g.n + '</span>' + gasBar(g) + '</div>' : ''}</div></a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}</div>`;
+    return `<a class="card eq est-${estadoEq(e, g, p)}" href="#/e/${e.num}"><span class="eqic">${ic('fan', 24)}</span><div class="eqb"><b>Equipo ${e.num}</b><div class="mut">${esc(cs.join(' · '))}</div><div class="mut">Gas: ${esc(e.gas || 'sin definir')} · ${nev} evaporador${nev === 1 ? '' : 'es'}</div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : '<span class="badge b-ok">En servicio</span>'}${badgeCambio(e)}${badgeFuga(g)}${p.nivel === 'ok' ? '<span class="badge b-ok">Preventivo al día (' + p.faltan + ' d)</span>' : badgePrev(p)}${v.pendEquipos.has(e.num) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}${g.n ? '<div class="recg"><span class="mut">Recargas de gas: ' + g.n + '</span>' + gasBar(g) + '</div>' : ''}</div></a>`; }).join('') || '<p class="mut">Sin resultados.</p>'}</div>`;
   $('#q').oninput = (e) => { filtro.q = e.target.value; const p = e.target.selectionStart; vLista(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   $('#fc').onchange = (e) => { filtro.cuarto = e.target.value; vLista(); };
-  app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; if (!k) filtro.chips.clear(); else filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); vLista(); });
+  app.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const k = b.dataset.chip; if (!k) filtro.chips.clear(); else filtro.chips.has(k) ? filtro.chips.delete(k) : filtro.chips.add(k); if (!filtro.chips.has('r422')) filtro.destino = ''; vLista(); });
+  app.querySelectorAll('[data-destino]').forEach((b) => b.onclick = () => { filtro.destino = b.dataset.destino; vLista(); });
 }
 
 function tarjetaRev(n, g, ver) {
@@ -245,6 +249,12 @@ function tarjetaRev(n, g, ver) {
   if (ver) return cab + (g.vale && g.rev.nota ? `<p>${esc(g.rev.nota)}</p>` : '') + '</div>';
   return cab + `<label for="rest">Resultado de la revisión</label><select id="rest">${Object.entries(REV).map(([k, t]) => `<option value="${k}" ${k === b.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label for="rnota">Nota</label><input id="rnota" type="text" maxlength="300" value="${esc(b.nota)}" placeholder="Ej: válvula cambiada"><p><button class="btn full" id="rsave">Guardar revisión</button></p></div>`;
+}
+
+function subfiltro(v) {
+  const n = {}; v.equipos.filter((e) => e.pendiente_r422d).forEach((e) => { n[destino(e)] = (n[destino(e)] || 0) + 1; });
+  const b = (val, t) => `<button class="chip ${filtro.destino === val ? 'on' : ''}" data-destino="${esc(val)}" aria-pressed="${filtro.destino === val}">${esc(t)}</button>`;
+  return `<div class="chips">${b('', 'Todos los cambios')}${Object.keys(n).sort().map((k) => b(k, k + ' (' + n[k] + ')')).join('')}</div>`;
 }
 
 function vFicha(n) {
@@ -264,7 +274,7 @@ function vFicha(n) {
   <div class="card">
     ${fotoEq ? `<img class="hero" src="${fotoSrc(fotoEq)}" alt="Foto del equipo ${n}">` : '<div class="hero mut" style="height:120px;display:flex;align-items:center;justify-content:center">Sin foto del equipo</div>'}
     <p style="margin:10px 0 4px"><b>${cs.map(esc).join(' · ')}</b>${compartido ? ' <span class="badge">Compartido entre cuartos</span>' : ''}</p>
-    <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${e.pendiente_r422d ? '<span class="badge b-warn">Pendiente cambio a R422D</span>' : ''}${badgeFuga(g)}${badgePrev(pv)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
+    <div>${e.estado === 'fuera_servicio' ? '<span class="badge b-bad">Fuera de servicio</span>' : `<span class="badge b-ok">${esc(e.gas || 'Gas sin definir')}</span>`}${badgeCambio(e)}${badgeFuga(g)}${badgePrev(pv)}${v.pendEquipos.has(n) ? '<span class="badge b-pend">Cambio por enviar</span>' : ''}</div>
     ${pv.ultimo ? `<div class="fechas"><div><span>Último preventivo</span><b>${fmtFecha(pv.ultimo)}</b></div><div><span>Próximo</span><b>${pv.proximo ? fmtFecha(pv.proximo) : '—'}</b></div></div>` : ''}
     ${e.novedad ? `<p class="mut" style="margin:6px 0 0">Novedad: ${esc(e.novedad)}</p>` : ''}
     <div class="row" style="margin-top:10px">${ver ? '' : '<label class="btn sec" style="margin:0">Foto del equipo<input type="file" accept="image/*" hidden id="foto-eq"></label>'}<button class="btn sec" id="ver-qr">Ver QR</button></div>
@@ -285,7 +295,12 @@ function vFicha(n) {
   <details class="card" ${ver ? 'hidden' : ''}><summary><b>Editar estado, gas y novedad</b></summary>
     <label for="eg">Tipo de gas</label><input id="eg" type="text" value="${esc(e.gas)}" placeholder="R407, R422D…">
     <label for="ee">Estado</label><select id="ee"><option value="activo" ${e.estado === 'activo' ? 'selected' : ''}>En funcionamiento</option><option value="fuera_servicio" ${e.estado === 'fuera_servicio' ? 'selected' : ''}>Fuera de funcionamiento</option></select>
-    <label><input type="checkbox" id="er" ${e.pendiente_r422d ? 'checked' : ''}> Pendiente cambio a R422D</label>
+    ${(() => {
+      const sel = !e.pendiente_r422d ? '' : !e.gas_destino ? '?' : GASES.includes(e.gas_destino) ? e.gas_destino : 'otro';
+      const op = (val, t) => `<option value="${val}" ${sel === val ? 'selected' : ''}>${t}</option>`;
+      return `<label for="ec">Cambio de refrigerante pendiente</label><select id="ec">${op('', 'Ninguno')}${op('?', 'Por definir')}${GASES.map((x) => op(x, x)).join('')}${op('otro', 'Otro')}</select>
+    <input id="eco" type="text" maxlength="20" aria-label="Otro refrigerante" placeholder="Escribe el refrigerante" style="margin-top:8px" value="${sel === 'otro' ? esc(e.gas_destino) : ''}" ${sel === 'otro' ? '' : 'hidden'}>`;
+    })()}
     <label for="en">Novedad</label><input id="en" type="text" value="${esc(e.novedad)}">
     <p><button class="btn full" id="gE">Guardar cambios</button></p></details>
   ${ver ? '' : `<p><a class="btn sec full" href="#/admin/${n}">Editar cuartos y evaporadores / retirar</a></p>`}`;
@@ -296,7 +311,8 @@ function vFicha(n) {
   }
   $('#ver-qr').onclick = () => { const url = CFG.baseUrl + '/#/e/' + n; $('#qrbox').innerHTML = `<div class="big"><p></p>${QR.svg(url, 260)}<p class="mut" style="text-align:center">Equipo ${n} · ${esc(url)}</p></div>`; $('#qrbox').insertAdjacentHTML('beforeend', `<p><a class="btn full" href="#/qr/${n}">Imprimir este QR</a></p>`); $('#ver-qr').hidden = true; };
   if (!ver) $('#foto-eq').onchange = async (ev2) => { const f = ev2.target.files[0]; if (!f) return; const im = await comprimir(f); await encolar('foto', { id: uid(), equipo: n, registro_id: null, kind: 'equipo', ...im }); render(); };
-  $('#gE').onclick = async () => { await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: $('#er').checked }); location.hash = '#/e/' + n; render(); };
+  $('#ec').onchange = () => { $('#eco').hidden = $('#ec').value !== 'otro'; };
+  $('#gE').onclick = async () => { const c = $('#ec').value; const gas_destino = c === 'otro' ? $('#eco').value.trim().toUpperCase() : c === '?' ? '' : c; await encolar('equipo', { num: n, gas: $('#eg').value, estado: $('#ee').value, novedad: $('#en').value, pendiente_r422d: c !== '', gas_destino }); location.hash = '#/e/' + n; render(); };
 }
 
 function vNuevo(n, conGas) {
