@@ -73,9 +73,11 @@ async function datos(env, rol) {
     q('SELECT id,equipo,fecha,gas,libras,motivo,registro_id FROM gas WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY fecha DESC'),
     q('SELECT id,equipo,registro_id,kind,creado FROM fotos WHERE registro_id IS NULL OR registro_id NOT IN (SELECT id FROM registros WHERE borrado IS NOT NULL) ORDER BY creado'),
   ]);
+  // .catch: si aun no se creo la tabla en D1, la app sigue funcionando.
+  const revisiones = (await q('SELECT equipo,estado,nota,recargas FROM revision_gas').catch(() => [])).map((r) => ({ ...r, recargas: JSON.parse(r.recargas) }));
   const borrados = rol === 't' ? await q('SELECT id,equipo,fecha,tipo,descripcion,borrado FROM registros WHERE borrado IS NOT NULL ORDER BY borrado DESC') : [];
   const retirados = rol === 't' ? await q('SELECT num,retirado FROM equipos WHERE retirado IS NOT NULL ORDER BY num') : [];
-  return json({ retirados, rol, cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, borrados, servidor: nowIso() });
+  return json({ revisiones, retirados, rol, cuartos, equipos, equipo_cuartos: ec, evaporadores, registros, gas, fotos, borrados, servidor: nowIso() });
 }
 
 async function guardarRegistro(req, env) {
@@ -136,6 +138,7 @@ async function recuperarRegistro(env, id) {
 async function respaldo(env) {
   const out = { generado: nowIso() };
   for (const t of ['cuartos', 'equipos', 'equipo_cuartos', 'evaporadores', 'registros', 'gas']) out[t] = (await env.DB.prepare('SELECT * FROM ' + t).all()).results;
+  out.revision_gas = (await env.DB.prepare('SELECT * FROM revision_gas').all().catch(() => ({ results: [] }))).results;
   out.fotos = (await env.DB.prepare('SELECT id,equipo,registro_id,kind,mime,creado FROM fotos').all()).results;
   return json(out);
 }
@@ -160,6 +163,17 @@ async function actualizarEquipo(req, env, num) {
   if (!estado) return bad('Estado invalido');
   await env.DB.prepare('UPDATE equipos SET gas=?, estado=?, novedad=?, pendiente_r422d=?, actualizado=? WHERE num=?')
     .bind(str(b.gas, 20), estado, str(b.novedad, 300), b.pendiente_r422d ? 1 : 0, nowIso(), num).run();
+  return json({ ok: true });
+}
+
+// Resultado de la revision de un equipo con recargas repetidas. Se guarda la ultima.
+async function guardarRevision(req, env, num) {
+  const b = await req.json().catch(() => null); if (!b) return bad('Solicitud invalida');
+  if (!(await equipoExiste(env, num))) return bad('Equipo no existe', 404);
+  if (!['revisar', 'confirmada', 'reparada', 'no_es'].includes(b.estado)) return bad('Estado invalido');
+  if (!Array.isArray(b.recargas) || b.recargas.length > 100 || !b.recargas.every(isId)) return bad('Datos invalidos');
+  await env.DB.prepare('INSERT OR REPLACE INTO revision_gas(equipo,estado,nota,recargas,actualizado) VALUES(?,?,?,?,?)')
+    .bind(num, b.estado, str(b.nota, 300), JSON.stringify(b.recargas), nowIso()).run();
   return json({ ok: true });
 }
 
@@ -250,6 +264,7 @@ export default {
       if ((mm = p.match(/^\/api\/admin\/equipo\/(\d{1,3})\/(retirar|recuperar)$/)) && m === 'POST') return await retirarEquipo(env, Number(mm[1]), mm[2] === 'retirar');
       if ((mm = p.match(/^\/api\/foto\/([A-Za-z0-9_-]{6,64})$/)) && m === 'GET') return await verFoto(env, mm[1]);
       if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})$/)) && m === 'POST') return await actualizarEquipo(req, env, Number(mm[1]));
+      if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})\/revision$/)) && m === 'POST') return await guardarRevision(req, env, Number(mm[1]));
       return bad('No encontrado', 404);
     } catch (e) {
       return bad('Error del servidor', 500);
