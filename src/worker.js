@@ -2,6 +2,7 @@
 // Todas las escrituras son idempotentes (el id lo genera el celular) para poder reenviar sin duplicar.
 const SESSION_DAYS = 60;
 const MAX_FOTO_B64 = 900000; // ~650 KB de imagen; el celular la comprime antes
+const ERR_DIAS = 30, ERR_MAX = 300; // registro de errores: se conservan 30 dias y 300 filas
 const te = new TextEncoder();
 
 const json = (data, status = 200, extra = {}) =>
@@ -60,6 +61,26 @@ async function login(req, env) {
   }
   const token = await makeToken(env, rol);
   return json({ ok: true }, 200, { 'set-cookie': `mq_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` });
+}
+
+// v0.16: registro de errores. Nunca debe romper la peticion: si falla (o la tabla aun no existe) se ignora.
+async function anotarError(env, origen, ruta, detalle, rol, ua) {
+  try {
+    await env.DB.prepare('INSERT INTO errores(ts,origen,ruta,detalle,rol,ua) VALUES(?,?,?,?,?,?)')
+      .bind(nowIso(), origen, str(ruta, 200), str(detalle, 500) || '?', rol || null, str(ua, 160)).run();
+    await env.DB.prepare('DELETE FROM errores WHERE ts < ? OR id NOT IN (SELECT id FROM errores ORDER BY id DESC LIMIT ?)')
+      .bind(new Date(Date.now() - ERR_DIAS * 864e5).toISOString(), ERR_MAX).run();
+  } catch (e) { /* sin tabla o sin base: se ignora */ }
+}
+async function errorCelular(req, env, rol) {
+  const b = await req.json().catch(() => null); if (!b) return bad('Solicitud invalida');
+  const v = str(b.version, 10);
+  await anotarError(env, 'celular', b.ruta, (v ? 'v' + v + ' · ' : '') + (str(b.detalle, 460) || '?'), rol, req.headers.get('user-agent'));
+  return json({ ok: true });
+}
+async function listarErrores(env) {
+  const r = await env.DB.prepare('SELECT ts,origen,ruta,detalle,rol FROM errores ORDER BY id DESC LIMIT 100').all().catch(() => ({ results: [] }));
+  return json({ errores: r.results });
 }
 
 async function datos(env, rol) {
@@ -249,15 +270,18 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    let rol = null;
     try {
       const p = url.pathname, m = req.method;
       if (p === '/api/login' && m === 'POST') return await login(req, env);
       if (p === '/api/logout' && m === 'POST') return json({ ok: true }, 200, { 'set-cookie': 'mq_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
-      const rol = await sesionRol(env, getCookie(req, 'mq_session'));
+      rol = await sesionRol(env, getCookie(req, 'mq_session'));
       if (!rol) return bad('No autorizado', 401);
+      if (p === '/api/error' && m === 'POST') return await errorCelular(req, env, rol); // tambien la clave de solo ver
       if (rol !== 't' && m !== 'GET') return bad('Esta clave es solo para ver', 403);
       if (p === '/api/datos' && m === 'GET') return await datos(env, rol);
       if (p === '/api/respaldo' && m === 'GET') return rol === 't' ? await respaldo(env) : bad('Esta clave es solo para ver', 403);
+      if (p === '/api/errores' && m === 'GET') return rol === 't' ? await listarErrores(env) : bad('Esta clave es solo para ver', 403);
       if (p === '/api/registro' && m === 'POST') return await guardarRegistro(req, env);
       if (p === '/api/foto' && m === 'POST') return await guardarFoto(req, env);
       let mm;
@@ -271,6 +295,7 @@ export default {
       if ((mm = p.match(/^\/api\/equipo\/(\d{1,3})\/revision$/)) && m === 'POST') return await guardarRevision(req, env, Number(mm[1]));
       return bad('No encontrado', 404);
     } catch (e) {
+      await anotarError(env, 'servidor', req.method + ' ' + url.pathname, e?.message || e, rol, req.headers.get('user-agent'));
       return bad('Error del servidor', 500);
     }
   },
