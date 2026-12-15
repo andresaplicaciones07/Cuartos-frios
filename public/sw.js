@@ -1,5 +1,5 @@
 // Service worker v0.8: guarda la app y las fotos para que abra sin internet.
-const V = 'mq-v0.15.2';
+const V = 'mq-v0.16.0';
 const SHELL = ['/', '/index.html', '/app.js', '/qr.js', '/styles.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== 'mq-fotos' && k.startsWith('mq-v')).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

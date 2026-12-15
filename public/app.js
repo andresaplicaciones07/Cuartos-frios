@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.14.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.16.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +45,23 @@ async function api(path, opts = {}) {
     return r;
   } finally { clearTimeout(t); }
 }
+
+// v0.16: avisa al servidor de los fallos que pasan en el celular (máx. 5 por apertura; sin señal no se envía).
+let nErr = 0;
+function reportarError(detalle) {
+  try {
+    if (nErr >= 5 || !navigator.onLine || !sesion) return;
+    nErr++;
+    fetch('/api/error', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ ruta: location.hash.slice(0, 200), detalle: String(detalle).slice(0, 500), version: CFG.version }) }).catch(() => {});
+  } catch (e) { /* nunca debe romper la app */ }
+}
+window.addEventListener('error', (e) => reportarError((e.message || 'error') + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason; const m = String(r?.message || r || '');
+  if (r?.auth || r?.name === 'AbortError' || /Failed to fetch|NetworkError|Load failed/i.test(m)) return; // mala señal: no es un fallo de la app
+  reportarError('promesa: ' + m);
+});
 
 async function descargar() {
   try {
@@ -94,7 +111,7 @@ async function sincronizar() {
         try { r = await api(url, { method: 'POST', body: JSON.stringify(it.payload), timeout: it.kind === 'foto' ? 60000 : 30000 }); }
         catch (e) { if (e.auth) { render(); } sinRed = true; break; }
         if (r.ok) { await colaDel(it.qid); Q = Q.filter((x) => x.qid !== it.qid); enviados++; pintarEstado(); }
-        else if (r.status >= 400 && r.status < 500) { it.error = (await r.json().catch(() => ({}))).error || 'Rechazado'; await colaPut(it); }
+        else if (r.status >= 400 && r.status < 500) { it.error = (await r.json().catch(() => ({}))).error || 'Rechazado'; await colaPut(it); reportarError('envío rechazado (' + it.kind + '): ' + it.error); }
         else { sinRed = true; break; }
       }
     }
@@ -632,6 +649,18 @@ function vBorrados() {
   app.querySelectorAll('[data-rec]').forEach((b) => b.onclick = async () => { b.disabled = true; await encolar('regrec', { id: b.dataset.rec, equipo: Number(b.dataset.eq) }); render(); });
 }
 
+async function vErrores() {
+  app.innerHTML = '<h1>Errores</h1><p class="mut">Últimos fallos del servidor y de los celulares. Se guardan 30 días.</p><div id="elist" class="mut">Cargando…</div>';
+  let lista;
+  try { const r = await api('/api/errores'); if (!r.ok) throw new Error('x'); lista = (await r.json()).errores; }
+  catch (e) { if (!e.auth) { const b = $('#elist'); if (b) b.textContent = 'Necesitas señal para ver los errores.'; } return; }
+  const b = $('#elist'); if (!b) return;
+  const fh = (t) => new Date(t).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' });
+  b.outerHTML = lista.length
+    ? lista.map((x) => `<div class="card"><b>${esc(x.origen === 'servidor' ? 'Servidor' : 'Celular')}</b> <span class="mut">${esc(fh(x.ts))}${x.ruta ? ' · ' + esc(x.ruta) : ''}</span><div>${esc(x.detalle)}</div></div>`).join('')
+    : '<div class="msg">No hay errores registrados.</div>';
+}
+
 function bajarArchivo(nombre, texto, tipo) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nombre;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -697,6 +726,7 @@ function render() {
   if (soloVer() && ((m = path.match(/^\/e\/(\d+)\/(?:r\/|nuevo)/)))) return vFicha(Number(m[1]));
   if (!soloVer() && path === '/borrados') return vBorrados();
   if (!soloVer() && path === '/respaldo') return vRespaldo();
+  if (!soloVer() && path === '/errores') return vErrores();
   if ((m = path.match(/^\/e\/(\d+)\/r\/([A-Za-z0-9_-]+)$/))) return vEditar(Number(m[1]), m[2]);
   if ((m = path.match(/^\/e\/(\d+)\/falla$/))) return vFalla(Number(m[1]));
   if ((m = path.match(/^\/e\/(\d+)\/nuevo$/))) return vNuevo(Number(m[1]), /gas=1/.test(qs || ''));
