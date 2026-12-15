@@ -171,3 +171,13 @@ header{padding:10px 12px}.brand>span:last-child{white-space:nowrap;font-size:16p
 /* v0.13 — cinco tarjetas */
 .kpis .kpi:first-child{grid-column:1/-1}
 @media (min-width:640px){.kpis{grid-template-columns:repeat(5,1fr)}.kpis .kpi:first-child{grid-column:auto}.kpi .kico{display:none}}
+
+/* v0.14 — menú inferior con píldora y contador */
+body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+.nav a{min-width:0;transition:color .2s}.nav a[hidden]{display:none}
+.nav a.on{box-shadow:none}
+.pil{position:relative;display:flex;justify-content:center;align-items:center;width:56px;height:30px;border-radius:99px;transition:background .2s}
+.nav a.on .pil{background:var(--pri2)}
+#npend{position:absolute;top:-3px;right:4px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:#9a2fc4;color:#fff;font-size:11px;line-height:18px;text-align:center}
+#npend.err{background:#c0281f}#npend[hidden]{display:none}
+@media print{body{padding-bottom:0}}

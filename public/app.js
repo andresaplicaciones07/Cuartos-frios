@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.13.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.14.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -173,10 +173,11 @@ const ICO = {
   lupa: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   apagado: '<path d="M12 3v9M7 6a8 8 0 1 0 10 0"/>',
+  nube: '<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z"/><path d="M12 16v-5M9.5 13.5L12 11l2.5 2.5"/>',
   cambio: '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/>'
 };
 const ic = (n, s = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
-$('#nav').innerHTML = [['#/', 'fan', 'Equipos'], ['#/cronograma', 'cal', 'Cronograma'], ['#/qr', 'qr', 'QR']].map(([h, i, t]) => `<a href="${h}">${ic(i, 24)}<span>${t}</span></a>`).join('');
+$('#nav').innerHTML = [['#/', 'fan', 'Equipos'], ['#/cronograma', 'cal', 'Cronograma'], ['#/qr', 'qr', 'QR'], ['#/pendientes', 'nube', 'Pendientes']].map(([h, i, t]) => `<a href="${h}" ${i === 'nube' ? 'class="solo-tec" hidden' : ''}><span class="pil">${ic(i, 24)}${i === 'nube' ? '<b id="npend" hidden></b>' : ''}</span><span>${t}</span></a>`).join('');
 const txtEstado = { bad: 'Atención', warn: 'Revisar', ice: 'Cambio de gas', ok: 'En servicio' };
 // v0.9: color de estado del equipo (franja de la tarjeta) y barra de recargas de gas
 const estadoEq = (e, g, p) => e.estado === 'fuera_servicio' || g.nivel === 'alto' || p.nivel === 'vencido' ? 'bad'
@@ -193,6 +194,7 @@ let filtro = { q: '', cuarto: '', destino: '', chips: new Set() };
 
 function pintarEstado() {
   const el = $('#estado'); const n = Q.length; const err = Q.filter((i) => i.error).length;
+  const np = $('#npend'); if (np) { np.hidden = !n; np.textContent = n > 99 ? '99+' : n; np.classList.toggle('err', !!err); }
   el.className = 'estado' + (!online ? ' off' : n ? ' pend' : enviado ? ' ok' : '');
   if (online && sincronizando && n > err) el.textContent = `Enviando… ${n - err}`;
   else el.textContent = (!online ? 'Sin conexión' : 'En línea') + (n ? ` · ${n} por enviar${err ? ' (' + err + ' con error)' : ''}` : online && sincronizado ? ' · Sincronizado ✓' : '');
@@ -673,7 +675,7 @@ function comprimir(file) {
 function render() {
   pintarEstado();
   const nav = $('#nav'); nav.hidden = !(sesion && D); const hh = location.hash || '#/';
-  nav.querySelectorAll('a').forEach((a, i) => a.classList.toggle('on', i === 0 ? !/^#\/(cronograma|lote|qr)/.test(hh) : hh.startsWith(a.getAttribute('href'))));
+  nav.querySelectorAll('a').forEach((a, i) => a.classList.toggle('on', i === 0 ? !/^#\/(cronograma|lote|qr|pendientes)/.test(hh) : hh.startsWith(a.getAttribute('href'))));
   app.classList.add('anim'); setTimeout(() => app.classList.remove('anim'), 500);
   document.querySelectorAll('.solo-tec').forEach((x) => { x.hidden = !sesion || !D || soloVer(); });
   if (!sesion) { vLogin(); return; }
