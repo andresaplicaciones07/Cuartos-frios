@@ -1,6 +1,6 @@
 'use strict';
 // App de mantenimiento con QR v0.8 — funciona sin internet: datos en IndexedDB y cola de envios pendientes.
-const CFG = { version: '0.16.0', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
+const CFG = { version: '0.16.1', baseUrl: 'https://cuartos-frios.andresapps.com', whatsapp: '573104721041', fugaAtencion: 2, fugaAlto: 3, diasFuga: 365, fotoMax: 1000, diasPrev: 30, diasAviso: 7 }; // whatsapp: numero que recibe los avisos de falla (con indicativo 57, sin +). Hoy es el de pruebas: cambiarlo aqui. // diasPrev/diasAviso: SUPUESTO por confirmar (cada cuantos dias toca preventivo y con cuantos de aviso)
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -587,8 +587,8 @@ function mensajeFalla(v, n, tipo, nota, quien) {
     evs.length ? `Evaporadores: ${evs.join(', ')}` : '',
     `${CFG.baseUrl}/#/e/${n}`].filter(Boolean).join('\n');
 }
-const linkWA = (msg) => `whatsapp://send?phone=${CFG.whatsapp}&text=${encodeURIComponent(msg)}`;
-const linkWeb = (msg) => `https://wa.me/${CFG.whatsapp}?text=${encodeURIComponent(msg)}`;
+const linkWA = (msg) => `https://wa.me/${CFG.whatsapp}?text=${encodeURIComponent(msg)}`; // wa.me abre la app si esta instalada y, si no, WhatsApp Web (v0.16.1: antes usaba whatsapp:// y fallaba en computador)
+const linkWeb = (msg) => `https://web.whatsapp.com/send?phone=${CFG.whatsapp}&text=${encodeURIComponent(msg)}`;
 
 function vFalla(n) {
   const v = vista(); const e = v.equipos.find((x) => x.num === n); if (!e) return vFicha(n);
@@ -599,7 +599,7 @@ function vFalla(n) {
     <label for="fn">Nota (opcional)</label><textarea id="fn" placeholder="Ej. el cuarto está en 8 °C"></textarea>
     <label for="fq">Quién avisa (opcional)</label><input id="fq" type="text" autocomplete="off">
     <h2>Mensaje</h2><pre id="prev" style="white-space:pre-wrap;margin:0;font:inherit">${esc(m0)}</pre>
-    <p><a class="btn full" id="wa" href="${esc(linkWA(m0))}">Abrir WhatsApp</a></p>
+    <p><a class="btn full" id="wa" href="${esc(linkWA(m0))}" target="_blank" rel="noopener">Abrir WhatsApp</a></p>
     <p><a class="btn sec full" id="wa2" href="${esc(linkWeb(m0))}" target="_blank" rel="noopener">Si no abre, usar este enlace</a></p>
     <p><button class="btn sec full" id="cp" type="button">Copiar mensaje</button></p>
     <div id="cpmsg" class="msg" hidden></div>
